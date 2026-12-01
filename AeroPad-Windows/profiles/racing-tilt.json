@@ -1,0 +1,67 @@
+{
+  "id": "racing-tilt",
+  "name": "Racing - Tilt",
+  "motion": {
+    "enabled": true,
+    "invert": false,
+    "deadzone": 0.12,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD"
+  },
+  "left_stick": {
+    "enabled": false,
+    "mode": "off",
+    "x": 0.06,
+    "y": 0.65,
+    "size": 0.19,
+    "deadzone": 0.15,
+    "sensitivity": 16.0
+  },
+  "right_stick": {
+    "enabled": false,
+    "mode": "off",
+    "x": 0.56,
+    "y": 0.25,
+    "size": 0.18,
+    "deadzone": 0.12,
+    "sensitivity": 18.0
+  },
+  "controls": [
+    {
+      "id": "b0",
+      "bit_index": 0,
+      "label": "GAS",
+      "key": "KeyW",
+      "x": 0.8,
+      "y": 0.48,
+      "width": 0.16,
+      "height": 0.42,
+      "color": 4280468830,
+      "shape": "pill"
+    },
+    {
+      "id": "b1",
+      "bit_index": 1,
+      "label": "BRK",
+      "key": "KeyS",
+      "x": 0.62,
+      "y": 0.58,
+      "width": 0.15,
+      "height": 0.32,
+      "color": 4293870660,
+      "shape": "pill"
+    },
+    {
+      "id": "b2",
+      "bit_index": 2,
+      "label": "DRIFT",
+      "key": "Space",
+      "x": 0.04,
+      "y": 0.6,
+      "width": 0.18,
+      "height": 0.3,
+      "color": 4294286859,
+      "shape": "pill"
+    }
+  ]
+}

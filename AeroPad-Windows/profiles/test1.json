@@ -1,0 +1,187 @@
+{
+  "id": "test1",
+  "name": "test1",
+  "motion": {
+    "enabled": false,
+    "invert": false,
+    "deadzone": 0.12,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD"
+  },
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.426469816272966,
+    "y": 0.13471615720524016,
+    "size": 0.14499999999999996,
+    "deadzone": 0.15,
+    "sensitivity": 16.0
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "x": 0.07902887139107616,
+    "y": 0.615938864628821,
+    "size": 0.13499999999999995,
+    "deadzone": 0.12,
+    "sensitivity": 18.0
+  },
+  "controls": [
+    {
+      "id": "l1",
+      "bit_index": 0,
+      "label": "L",
+      "key": "MouseRight",
+      "x": 0.02,
+      "y": 0.03,
+      "width": 0.14,
+      "height": 0.1,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "r1",
+      "bit_index": 1,
+      "label": "R",
+      "key": "MouseLeft",
+      "x": 0.84,
+      "y": 0.03,
+      "width": 0.14,
+      "height": 0.1,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "up",
+      "bit_index": 2,
+      "label": "UP",
+      "key": "ArrowUp",
+      "x": 0.11500000000000002,
+      "y": 0.19624454148471615,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "left",
+      "bit_index": 3,
+      "label": "LT",
+      "key": "ArrowLeft",
+      "x": 0.04532808398950131,
+      "y": 0.3279912663755459,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "right",
+      "bit_index": 4,
+      "label": "RT",
+      "key": "ArrowRight",
+      "x": 0.18368766404199474,
+      "y": 0.33847161572052403,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "down",
+      "bit_index": 5,
+      "label": "DN",
+      "key": "ArrowDown",
+      "x": 0.11434383202099739,
+      "y": 0.4741921397379913,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "play",
+      "bit_index": 6,
+      "label": "PLAY",
+      "key": "Tab",
+      "x": 0.31,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "select",
+      "bit_index": 7,
+      "label": "SELECT",
+      "key": "KeyM",
+      "x": 0.45,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "start",
+      "bit_index": 8,
+      "label": "START",
+      "key": "Escape",
+      "x": 0.59,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "tri",
+      "bit_index": 9,
+      "label": "TRI",
+      "key": "KeyE",
+      "x": 0.835,
+      "y": 0.57,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "sqr",
+      "bit_index": 10,
+      "label": "SQR",
+      "key": "KeyR",
+      "x": 0.755,
+      "y": 0.71,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "cir",
+      "bit_index": 11,
+      "label": "CIR",
+      "key": "CtrlLeft",
+      "x": 0.915,
+      "y": 0.71,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "crs",
+      "bit_index": 12,
+      "label": "X",
+      "key": "Space",
+      "x": 0.835,
+      "y": 0.84,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    }
+  ]
+}

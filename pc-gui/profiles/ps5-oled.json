@@ -1,0 +1,192 @@
+{
+  "id": "ps5-oled",
+  "name": "PS5 \u2014 OLED",
+  "updated_at": 1796137847082,
+  "motion": {
+    "enabled": false,
+    "invert": false,
+    "deadzone": 0.08,
+    "sensitivity": 1.0,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD",
+    "wheel_x": 0.39,
+    "wheel_y": 0.28,
+    "wheel_size": 0.22
+  },
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.06,
+    "y": 0.65,
+    "size": 0.19,
+    "deadzone": 0.15,
+    "sensitivity": 10.0
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "x": 0.56,
+    "y": 0.25,
+    "size": 0.18,
+    "deadzone": 0.12,
+    "sensitivity": 10.0
+  },
+  "controls": [
+    {
+      "id": "l1",
+      "bit_index": 0,
+      "label": "L",
+      "key": "MouseRight",
+      "x": 0.02,
+      "y": 0.03,
+      "width": 0.14,
+      "height": 0.1,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "r1",
+      "bit_index": 1,
+      "label": "R",
+      "key": "MouseLeft",
+      "x": 0.84,
+      "y": 0.03,
+      "width": 0.14,
+      "height": 0.1,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "up",
+      "bit_index": 2,
+      "label": "\u25b3",
+      "key": "ArrowUp",
+      "x": 0.115,
+      "y": 0.26,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "left",
+      "bit_index": 3,
+      "label": "\u25c1",
+      "key": "ArrowLeft",
+      "x": 0.045,
+      "y": 0.39,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "right",
+      "bit_index": 4,
+      "label": "\u25b7",
+      "key": "ArrowRight",
+      "x": 0.185,
+      "y": 0.39,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "down",
+      "bit_index": 5,
+      "label": "\u25bd",
+      "key": "ArrowDown",
+      "x": 0.115,
+      "y": 0.51,
+      "width": 0.065,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "play",
+      "bit_index": 6,
+      "label": "\u25b7",
+      "key": "Tab",
+      "x": 0.31,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "select",
+      "bit_index": 7,
+      "label": "SELECT",
+      "key": "KeyM",
+      "x": 0.45,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "start",
+      "bit_index": 8,
+      "label": "START",
+      "key": "Escape",
+      "x": 0.59,
+      "y": 0.84,
+      "width": 0.1,
+      "height": 0.09,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "tri",
+      "bit_index": 9,
+      "label": "\u25b3",
+      "key": "KeyE",
+      "x": 0.835,
+      "y": 0.57,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "sqr",
+      "bit_index": 10,
+      "label": "\u25a1",
+      "key": "KeyR",
+      "x": 0.755,
+      "y": 0.71,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "cir",
+      "bit_index": 11,
+      "label": "\u25cb",
+      "key": "CtrlLeft",
+      "x": 0.915,
+      "y": 0.71,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    },
+    {
+      "id": "crs",
+      "bit_index": 12,
+      "label": "\u2715",
+      "key": "Space",
+      "x": 0.835,
+      "y": 0.84,
+      "width": 0.075,
+      "height": 0.15,
+      "color": 4291941851,
+      "shape": "circle"
+    }
+  ]
+}

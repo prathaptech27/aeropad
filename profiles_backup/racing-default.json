@@ -1,0 +1,36 @@
+{
+  "name": "Racing \u2014 Tilt Steering",
+  "motion": {
+    "enabled": false,
+    "invert": false,
+    "deadzone": 0.12,
+    "negative_key": "m",
+    "positive_key": "KeyD"
+  },
+  "controls": [
+    {
+      "bit_index": 0,
+      "key": "KeyW"
+    },
+    {
+      "bit_index": 1,
+      "key": "KeyS"
+    },
+    {
+      "bit_index": 2,
+      "key": "Space"
+    }
+  ],
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "deadzone": 0.15,
+    "sensitivity": 15.0
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "deadzone": 0.12,
+    "sensitivity": 15.0
+  }
+}

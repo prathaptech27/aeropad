@@ -1,0 +1,223 @@
+{
+  "id": "free-fire",
+  "name": "Free Fire - Custom HUD",
+  "motion": {
+    "enabled": false,
+    "invert": false,
+    "deadzone": 0.12,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD"
+  },
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.14,
+    "y": 0.46,
+    "size": 0.18,
+    "deadzone": 0.14,
+    "sensitivity": 10.0
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "x": 0.68,
+    "y": 0.44,
+    "size": 0.18,
+    "deadzone": 0.1,
+    "sensitivity": 11.0
+  },
+  "controls": [
+    {
+      "id": "bag",
+      "bit_index": 0,
+      "label": "BAG",
+      "key": "Tab",
+      "x": 0.01,
+      "y": 0.44,
+      "width": 0.08,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "medkit",
+      "bit_index": 1,
+      "label": "MED",
+      "key": "Digit5",
+      "x": 0.02,
+      "y": 0.59,
+      "width": 0.09,
+      "height": 0.14,
+      "color": 4280468830,
+      "shape": "circle"
+    },
+    {
+      "id": "gloo",
+      "bit_index": 2,
+      "label": "GLOO",
+      "key": "Digit4",
+      "x": 0.04,
+      "y": 0.76,
+      "width": 0.11,
+      "height": 0.15,
+      "color": 4281908728,
+      "shape": "pill"
+    },
+    {
+      "id": "sprint",
+      "bit_index": 3,
+      "label": "RUN",
+      "key": "ShiftLeft",
+      "x": 0.12,
+      "y": 0.3,
+      "width": 0.08,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "circle"
+    },
+    {
+      "id": "jump",
+      "bit_index": 4,
+      "label": "JUMP",
+      "key": "Space",
+      "x": 0.22,
+      "y": 0.28,
+      "width": 0.08,
+      "height": 0.13,
+      "color": 4288455599,
+      "shape": "circle"
+    },
+    {
+      "id": "l_fire",
+      "bit_index": 5,
+      "label": "FIRE",
+      "key": "MouseLeft",
+      "x": 0.32,
+      "y": 0.37,
+      "width": 0.1,
+      "height": 0.16,
+      "color": 4293870660,
+      "shape": "circle"
+    },
+    {
+      "id": "scope",
+      "bit_index": 6,
+      "label": "SCOPE",
+      "key": "MouseRight",
+      "x": 0.53,
+      "y": 0.16,
+      "width": 0.1,
+      "height": 0.16,
+      "color": 4294286859,
+      "shape": "circle"
+    },
+    {
+      "id": "r_fire",
+      "bit_index": 7,
+      "label": "FIRE",
+      "key": "MouseLeft",
+      "x": 0.51,
+      "y": 0.38,
+      "width": 0.13,
+      "height": 0.22,
+      "color": 4293870660,
+      "shape": "circle"
+    },
+    {
+      "id": "skill",
+      "bit_index": 8,
+      "label": "SKILL",
+      "key": "KeyG",
+      "x": 0.53,
+      "y": 0.67,
+      "width": 0.1,
+      "height": 0.16,
+      "color": 4294286859,
+      "shape": "circle"
+    },
+    {
+      "id": "reload",
+      "bit_index": 9,
+      "label": "RELOAD",
+      "key": "KeyR",
+      "x": 0.72,
+      "y": 0.14,
+      "width": 0.14,
+      "height": 0.11,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "w1",
+      "bit_index": 10,
+      "label": "GUN 1",
+      "key": "Digit1",
+      "x": 0.68,
+      "y": 0.28,
+      "width": 0.1,
+      "height": 0.11,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "w2",
+      "bit_index": 11,
+      "label": "GUN 2",
+      "key": "Digit2",
+      "x": 0.79,
+      "y": 0.28,
+      "width": 0.1,
+      "height": 0.11,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "w3",
+      "bit_index": 12,
+      "label": "FIST",
+      "key": "Digit3",
+      "x": 0.9,
+      "y": 0.28,
+      "width": 0.09,
+      "height": 0.11,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "loot",
+      "bit_index": 13,
+      "label": "USE",
+      "key": "KeyF",
+      "x": 0.7,
+      "y": 0.64,
+      "width": 0.09,
+      "height": 0.13,
+      "color": 4281908728,
+      "shape": "circle"
+    },
+    {
+      "id": "crouch",
+      "bit_index": 14,
+      "label": "CROUCH",
+      "key": "KeyC",
+      "x": 0.87,
+      "y": 0.58,
+      "width": 0.1,
+      "height": 0.15,
+      "color": 4288455599,
+      "shape": "circle"
+    },
+    {
+      "id": "prone",
+      "bit_index": 15,
+      "label": "PRONE",
+      "key": "KeyZ",
+      "x": 0.79,
+      "y": 0.76,
+      "width": 0.1,
+      "height": 0.15,
+      "color": 4288455599,
+      "shape": "circle"
+    }
+  ]
+}

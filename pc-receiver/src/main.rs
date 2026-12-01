@@ -1,0 +1,312 @@
+mod backend;
+mod profile;
+mod protocol;
+
+use backend::{create_backend, LogicalKey};
+use profile::{Profile, StickConfig};
+use protocol::{ControllerPacket, PACKET_SIZE};
+use std::collections::HashSet;
+use std::fs;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{TcpListener, UdpSocket};
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const UDP_BIND_ADDR: &str = "0.0.0.0:55123";
+const TCP_SYNC_ADDR: &str = "0.0.0.0:55124";
+const DISCOVERY_ADDR: &str = "0.0.0.0:55125";
+const WATCHDOG_TIMEOUT: Duration = Duration::from_millis(350);
+const TICK_INTERVAL: Duration = Duration::from_millis(8); // Steady 125 Hz
+
+fn log_line(msg: &str) {
+    println!("{}", msg);
+    let _ = io::stdout().flush();
+}
+
+fn active_layout_path() -> PathBuf {
+    std::env::temp_dir().join("aeropad_active_profile.json")
+}
+
+fn save_active_layout(json: &str) {
+    let path = active_layout_path();
+    if fs::write(&path, json).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o666));
+        }
+    }
+}
+
+fn insert_combo(combo: &str, desired: &mut HashSet<LogicalKey>) {
+    for part in combo.split('+') {
+        if let Some(key) = LogicalKey::from_name(part) {
+            desired.insert(key);
+        }
+    }
+}
+
+fn process_stick(
+    cfg: &StickConfig,
+    raw_x: i16,
+    raw_y: i16,
+    desired: &mut HashSet<LogicalKey>,
+    mouse_fx: &mut f32,
+    mouse_fy: &mut f32,
+) {
+    if !cfg.enabled || cfg.mode == "off" {
+        return;
+    }
+    let nx = raw_x as f32 / 32767.0;
+    let ny = raw_y as f32 / 32767.0;
+
+    match cfg.mode.as_str() {
+        "wasd" => {
+            if nx < -cfg.deadzone { desired.insert(LogicalKey::KeyA); }
+            if nx > cfg.deadzone  { desired.insert(LogicalKey::KeyD); }
+            if ny < -cfg.deadzone { desired.insert(LogicalKey::KeyW); }
+            if ny > cfg.deadzone  { desired.insert(LogicalKey::KeyS); }
+        }
+        "arrows" => {
+            if nx < -cfg.deadzone { desired.insert(LogicalKey::ArrowLeft); }
+            if nx > cfg.deadzone  { desired.insert(LogicalKey::ArrowRight); }
+            if ny < -cfg.deadzone { desired.insert(LogicalKey::ArrowUp); }
+            if ny > cfg.deadzone  { desired.insert(LogicalKey::ArrowDown); }
+        }
+        "mouse" => {
+            let mag = (nx * nx + ny * ny).sqrt();
+            if mag > cfg.deadzone {
+                let rescaled = ((mag - cfg.deadzone) / (1.0 - cfg.deadzone)).clamp(0.0, 1.0);
+                let curved = rescaled.powf(1.65);
+                *mouse_fx += (nx / mag) * curved * cfg.sensitivity;
+                *mouse_fy += (ny / mag) * curved * cfg.sensitivity;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn load_initial_profile() -> Profile {
+    let candidates: Vec<String> = match std::env::args().nth(1) {
+        Some(arg) => vec![arg],
+        None => vec![
+            "profiles/ps5-oled.json".to_string(),
+            "../profiles/ps5-oled.json".to_string(),
+            "../profiles/racing-default.json".to_string(),
+        ],
+    };
+
+    for path in candidates {
+        if let Ok(p) = Profile::load(&path) {
+            return p;
+        }
+    }
+    Profile::default()
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let initial_profile = load_initial_profile();
+    let shared_profile = Arc::new(RwLock::new(initial_profile.clone()));
+    let mut backend = create_backend()?;
+
+    // LAN UDP Discovery Responder
+    thread::spawn(|| {
+        match UdpSocket::bind(DISCOVERY_ADDR) {
+            Ok(disc_sock) => {
+                log_line(&format!("LAN discovery listening on {}", DISCOVERY_ADDR));
+                let mut dbuf = [0u8; 64];
+                loop {
+                    if let Ok((len, src)) = disc_sock.recv_from(&mut dbuf) {
+                        if &dbuf[..len] == b"AEROPAD_DISCOVER" {
+                            let _ = disc_sock.send_to(b"AEROPAD_HERE", src);
+                        }
+                    }
+                }
+            }
+            Err(e) => log_line(&format!("Warning: LAN discovery bind failed: {}", e)),
+        }
+    });
+
+    // TCP Profile Sync Listener
+    let sync_profile = Arc::clone(&shared_profile);
+    thread::spawn(move || {
+        match TcpListener::bind(TCP_SYNC_ADDR) {
+            Ok(listener) => {
+                log_line(&format!("Profile sync listening on {}", TCP_SYNC_ADDR));
+                for stream in listener.incoming().flatten() {
+                    let peer_ip = stream.peer_addr().ok().map(|a| a.ip());
+                    let mut stream = stream;
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut payload = String::new();
+                    if stream.read_to_string(&mut payload).is_ok() {
+                        if let Ok(new_profile) = Profile::from_json(&payload) {
+                            if let Ok(mut guard) = sync_profile.write() {
+                                let name = new_profile.name.clone();
+                                *guard = new_profile;
+                                save_active_layout(&payload);
+                                if let Some(ip) = peer_ip {
+                                    if !ip.is_loopback() {
+                                        log_line(&format!("PHONE_IP:{}", ip));
+                                        log_line(&format!("PROFILE_FROM_PHONE:{}", name));
+                                    }
+                                }
+                                log_line(&format!("Synced profile: {}", name));
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => log_line(&format!("Warning: Profile sync bind failed: {}", e)),
+        }
+    });
+
+    let socket = UdpSocket::bind(UDP_BIND_ADDR)?;
+    socket.set_nonblocking(true)?;
+
+    log_line(&format!("AeroPad Receiver listening on {}", UDP_BIND_ADDR));
+    log_line(&format!("Loaded profile: {}", initial_profile.name));
+
+    let mut buf = [0u8; 64];
+    let mut last_seq: u32 = 0;
+    let mut last_packet_time = Instant::now();
+    let mut connected = false;
+    let mut active_keys: HashSet<LogicalKey> = HashSet::new();
+    let mut last_pkt: Option<ControllerPacket> = None;
+
+    let mut target_mx: f32 = 0.0;
+    let mut target_my: f32 = 0.0;
+    let mut smooth_mx: f32 = 0.0;
+    let mut smooth_my: f32 = 0.0;
+    let mut rem_x: f32 = 0.0;
+    let mut rem_y: f32 = 0.0;
+    const SMOOTH_ALPHA: f32 = 0.35;
+
+    let mut next_tick = Instant::now();
+    let mut steer_tick: u64 = 0;
+    let mut was_steering_active = false;
+
+    loop {
+        loop {
+            match socket.recv_from(&mut buf) {
+                Ok((len, src_addr)) if len >= PACKET_SIZE => {
+                    if let Some(pkt) = ControllerPacket::from_bytes(&buf[..len]) {
+                        if !connected || pkt.seq == 1 {
+                            last_seq = 0;
+                            connected = true;
+                            if !src_addr.ip().is_loopback() {
+                                log_line(&format!("PHONE_IP:{}", src_addr.ip()));
+                            }
+                            log_line("Controller connected.");
+                        }
+                        if pkt.seq > last_seq {
+                            last_seq = pkt.seq;
+                            last_packet_time = Instant::now();
+                            last_pkt = Some(pkt);
+                        }
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                _ => break,
+            }
+        }
+
+        if connected {
+            if last_packet_time.elapsed() > WATCHDOG_TIMEOUT {
+                backend.release_all(&mut active_keys);
+                last_pkt = None;
+                was_steering_active = false;
+                target_mx = 0.0;
+                target_my = 0.0;
+                smooth_mx = 0.0;
+                smooth_my = 0.0;
+                rem_x = 0.0;
+                rem_y = 0.0;
+                connected = false;
+                log_line("PHONE_DISCONNECTED");
+                log_line("Signal lost — released all controls.");
+            } else {
+                if let Some(ref pkt) = last_pkt {
+                    let mut desired_keys = HashSet::new();
+                    let mut mx = 0.0f32;
+                    let mut my = 0.0f32;
+
+                    if let Ok(profile) = shared_profile.read() {
+                        for ctrl in &profile.controls {
+                            if (pkt.buttons & (1 << ctrl.bit_index)) != 0 {
+                                insert_combo(&ctrl.key, &mut desired_keys);
+                            }
+                        }
+
+                        process_stick(&profile.left_stick, pkt.lx, pkt.ly, &mut desired_keys, &mut mx, &mut my);
+                        process_stick(&profile.right_stick, pkt.rx, pkt.ry, &mut desired_keys, &mut mx, &mut my);
+
+                        if profile.motion.enabled {
+                            let mut roll = pkt.gyro_roll as f32 / 32767.0;
+                            if profile.motion.invert {
+                                roll = -roll;
+                            }
+                            let dz = profile.motion.deadzone.clamp(0.02, 0.35);
+                            let mag = roll.abs();
+                            if mag > dz {
+                                if !was_steering_active {
+                                    steer_tick = 0; // Fire immediately on first frame past deadzone
+                                    was_steering_active = true;
+                                }
+                                let norm = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
+                                // 5-tick (40ms) high-frequency Asphalt window with >=16ms hold; solid continuous hold >= 0.55
+                                let active = if norm >= 0.55 {
+                                    true
+                                } else {
+                                    let duty_ticks = (2.0 + (norm / 0.55) * 3.0).round().clamp(2.0, 5.0) as u64;
+                                    (steer_tick % 5) < duty_ticks
+                                };
+                                if active {
+                                    if roll < 0.0 {
+                                        insert_combo(&profile.motion.negative_key, &mut desired_keys);
+                                    } else {
+                                        insert_combo(&profile.motion.positive_key, &mut desired_keys);
+                                    }
+                                }
+                            } else {
+                                was_steering_active = false;
+                            }
+                        } else {
+                            was_steering_active = false;
+                        }
+                    }
+
+                    backend.sync_keys(&desired_keys, &mut active_keys);
+                    target_mx = mx;
+                    target_my = my;
+                }
+
+                smooth_mx = smooth_mx * (1.0 - SMOOTH_ALPHA) + target_mx * SMOOTH_ALPHA;
+                smooth_my = smooth_my * (1.0 - SMOOTH_ALPHA) + target_my * SMOOTH_ALPHA;
+                if target_mx == 0.0 && smooth_mx.abs() < 0.05 { smooth_mx = 0.0; }
+                if target_my == 0.0 && smooth_my.abs() < 0.05 { smooth_my = 0.0; }
+
+                rem_x += smooth_mx;
+                rem_y += smooth_my;
+                let dx = rem_x.trunc() as i32;
+                let dy = rem_y.trunc() as i32;
+                rem_x -= dx as f32;
+                rem_y -= dy as f32;
+
+                if dx != 0 || dy != 0 {
+                    backend.move_mouse(dx, dy);
+                }
+            }
+        }
+
+        steer_tick = steer_tick.wrapping_add(1);
+        next_tick += TICK_INTERVAL;
+        let now = Instant::now();
+        if next_tick > now {
+            thread::sleep(next_tick - now);
+        } else {
+            next_tick = now;
+        }
+    }
+}

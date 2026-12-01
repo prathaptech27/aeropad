@@ -1,0 +1,13 @@
+pc-receiver/target/
+android-app/build/
+android-app/app/build/
+android-app/.gradle/
+android-app/local.properties
+AeroPad-Release/
+*.apk
+*.zip
+*.exe
+**/__pycache__/
+*.pyc
+*.bak
+.DS_Store

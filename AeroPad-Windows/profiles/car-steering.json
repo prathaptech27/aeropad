@@ -1,0 +1,139 @@
+{
+  "id": "car-steering",
+  "name": "Car Steering Wheel",
+  "motion": {
+    "enabled": true,
+    "invert": false,
+    "deadzone": 0.1,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD"
+  },
+  "left_stick": {
+    "enabled": false,
+    "mode": "wasd",
+    "x": 0.06,
+    "y": 0.65,
+    "size": 0.19,
+    "deadzone": 0.15,
+    "sensitivity": 10.0
+  },
+  "right_stick": {
+    "enabled": false,
+    "mode": "off",
+    "x": 0.56,
+    "y": 0.25,
+    "size": 0.18,
+    "deadzone": 0.12,
+    "sensitivity": 10.0
+  },
+  "controls": [
+    {
+      "id": "gear_dn",
+      "bit_index": 0,
+      "label": "GEAR -",
+      "key": "KeyQ",
+      "x": 0.03,
+      "y": 0.08,
+      "width": 0.14,
+      "height": 0.14,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "gear_up",
+      "bit_index": 1,
+      "label": "GEAR +",
+      "key": "KeyE",
+      "x": 0.83,
+      "y": 0.08,
+      "width": 0.14,
+      "height": 0.14,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "horn",
+      "bit_index": 2,
+      "label": "HORN",
+      "key": "KeyH",
+      "x": 0.2,
+      "y": 0.08,
+      "width": 0.11,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "pill"
+    },
+    {
+      "id": "cam",
+      "bit_index": 3,
+      "label": "CAM",
+      "key": "KeyC",
+      "x": 0.69,
+      "y": 0.08,
+      "width": 0.11,
+      "height": 0.12,
+      "color": 4288455599,
+      "shape": "pill"
+    },
+    {
+      "id": "pause",
+      "bit_index": 4,
+      "label": "PAUSE",
+      "key": "Escape",
+      "x": 0.44,
+      "y": 0.08,
+      "width": 0.12,
+      "height": 0.1,
+      "color": 4288455599,
+      "shape": "pill"
+    },
+    {
+      "id": "brake",
+      "bit_index": 5,
+      "label": "BRAKE",
+      "key": "KeyS",
+      "x": 0.03,
+      "y": 0.5,
+      "width": 0.16,
+      "height": 0.42,
+      "color": 4293870660,
+      "shape": "rect"
+    },
+    {
+      "id": "hbrake",
+      "bit_index": 6,
+      "label": "DRIFT",
+      "key": "Space",
+      "x": 0.21,
+      "y": 0.66,
+      "width": 0.13,
+      "height": 0.26,
+      "color": 4294286859,
+      "shape": "rect"
+    },
+    {
+      "id": "nitro",
+      "bit_index": 7,
+      "label": "NITRO",
+      "key": "ShiftLeft",
+      "x": 0.66,
+      "y": 0.66,
+      "width": 0.13,
+      "height": 0.26,
+      "color": 4281908728,
+      "shape": "rect"
+    },
+    {
+      "id": "gas",
+      "bit_index": 8,
+      "label": "GAS",
+      "key": "KeyW",
+      "x": 0.81,
+      "y": 0.5,
+      "width": 0.16,
+      "height": 0.42,
+      "color": 4280468830,
+      "shape": "rect"
+    }
+  ]
+}
