@@ -34,6 +34,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -433,7 +436,7 @@ fun AeroPadApp(
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Color(0xFF0E172B), Color(0xFF060912), Color(0xFF020408))
+                    colors = listOf(Color(0xFF07132B), Color(0xFF02040A), Color(0xFF000000))
                 )
             )
     ) {
@@ -1302,6 +1305,7 @@ fun PremiumControlKeycap(
     onEditTap: () -> Unit
 ) {
     var pressed by remember(editMode) { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val latestBtn by rememberUpdatedState(btn)
     val latestDrag by rememberUpdatedState(onDrag)
     val latestEditTap by rememberUpdatedState(onEditTap)
@@ -1312,27 +1316,24 @@ fun PremiumControlKeycap(
     val heightDp = maxHeightDp * btn.height
     val accent = resolveVibrantAccent(btn)
 
-    val shape = when (btn.shape) {
-        "circle" -> CircleShape
-        "pill" -> RoundedCornerShape(50)
-        else -> RoundedCornerShape(14.dp)
+    val cid = btn.id.trim().lowercase()
+    val lbl = btn.label.trim().uppercase()
+    val isPedal = cid in setOf("gas", "brake", "hbrake", "b0", "b1", "b2") ||
+        lbl in setOf("GAS", "BRK", "BRAKE", "DRIFT", "ACCEL")
+
+    val shape = when {
+        isPedal -> RoundedCornerShape(10.dp)
+        btn.shape == "circle" -> CircleShape
+        btn.shape == "pill" -> RoundedCornerShape(50)
+        else -> RoundedCornerShape(12.dp)
     }
 
     val borderColor = when {
         selected -> Color(0xFF38BDF8)
         editMode -> Color(0xFFF59E0B)
-        pressed -> Color.White
-        else -> accent.copy(alpha = 0.85f)
-    }
-
-    // Rich luminous colored gaming keycap fill
-    val bgBrush = when {
-        pressed -> Brush.verticalGradient(
-            listOf(accent.copy(alpha = 0.75f), accent.copy(alpha = 0.42f))
-        )
-        else -> Brush.verticalGradient(
-            listOf(accent.copy(alpha = 0.28f), Color(0xE60B1120))
-        )
+        pressed -> accent
+        isPedal -> Color(0xFF334155)
+        else -> accent.copy(alpha = 0.42f)
     }
 
     Box(
@@ -1340,9 +1341,8 @@ fun PremiumControlKeycap(
             .offset { IntOffset(pxX, pxY) }
             .size(widthDp, heightDp)
             .clip(shape)
-            .background(bgBrush)
             .border(
-                width = if (pressed || selected || editMode) 2.2.dp else 1.5.dp,
+                width = if (pressed || selected || editMode) 2.dp else 1.2.dp,
                 color = borderColor,
                 shape = shape
             )
@@ -1361,6 +1361,7 @@ fun PremiumControlKeycap(
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         pressed = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onPressChange(true)
                         waitForUpOrCancellation()
                         pressed = false
@@ -1368,28 +1369,106 @@ fun PremiumControlKeycap(
                     }
                 }
             }
-            .then(
-                if (editMode) Modifier.clickable { latestEditTap() } else Modifier
-            ),
+            .then(if (editMode) Modifier.clickable { latestEditTap() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            ControlIcon(
-                id = btn.id,
-                label = btn.label,
-                tint = if (pressed) Color.White else accent
-            )
-            if (editMode) {
-                Text(
-                    text = formatComboLabel(btn.key).take(7),
-                    color = Color(0xFFFBBF24),
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+        if (isPedal) {
+            // Realistic metallic racing pedal with horizontal rubber grip treads + top LED bar
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        if (pressed) listOf(Color(0xFF1F2937), Color(0xFF0F172A))
+                        else listOf(Color(0xFF273244), Color(0xFF111827), Color(0xFF090D16))
+                    ),
+                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                 )
+                // Top glowing status LED bar
+                drawRoundRect(
+                    color = if (pressed) accent else accent.copy(alpha = 0.55f),
+                    topLeft = Offset(w * 0.16f, h * 0.05f),
+                    size = Size(w * 0.68f, 4.dp.toPx()),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+                // Horizontal metallic pedal grip grooves
+                val grooveCount = 7
+                val startY = h * 0.18f
+                val endY = h * 0.80f
+                val step = (endY - startY) / (grooveCount - 1)
+                for (i in 0 until grooveCount) {
+                    val gy = startY + i * step
+                    drawLine(
+                        color = Color(0xFF04070D),
+                        start = Offset(w * 0.16f, gy),
+                        end = Offset(w * 0.84f, gy),
+                        strokeWidth = 3.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = if (pressed) 0.18f else 0.10f),
+                        start = Offset(w * 0.16f, gy + 1.5.dp.toPx()),
+                        end = Offset(w * 0.84f, gy + 1.5.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = btn.label,
+                    color = if (pressed) Color.White else accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                if (editMode) {
+                    Text(
+                        text = formatComboLabel(btn.key).take(7),
+                        color = Color(0xFFFBBF24),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        } else {
+            // Sleek dark-well console keycap with subtle radial depth & glowing neon icon
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = if (pressed) {
+                                listOf(accent.copy(alpha = 0.55f), Color(0xE6080D18))
+                            } else {
+                                listOf(Color(0xFF141C2E), Color(0xF0050810))
+                            }
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    ControlIcon(
+                        id = btn.id,
+                        label = btn.label,
+                        tint = if (pressed) Color.White else accent
+                    )
+                    if (editMode) {
+                        Text(
+                            text = formatComboLabel(btn.key).take(7),
+                            color = Color(0xFFFBBF24),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -1470,52 +1549,65 @@ fun OledThumbstick(
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerR = size.minDimension / 2f - 4f
             val knobCenter = center + knobOffset
-            val knobR = size.minDimension * 0.30f
+            val knobR = size.minDimension * 0.32f
 
-            drawCircle(color = Color(0xCC090E18), radius = outerR, center = center)
+            // Deep 3D recessed stick socket
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF020408), Color(0xFF0E1525)),
+                    center = center,
+                    radius = outerR
+                ),
+                radius = outerR,
+                center = center
+            )
             drawCircle(
                 color = when {
                     editMode -> Color(0xFFF59E0B)
                     active -> accentColor
-                    else -> accentColor.copy(alpha = 0.45f)
+                    else -> Color(0xFF1E293B)
                 },
                 radius = outerR,
                 center = center,
-                style = Stroke(width = if (active) 3.5f else 2.5f)
+                style = Stroke(width = if (active) 3f else 2f)
             )
 
-            val tickColor = accentColor.copy(alpha = 0.28f)
-            drawLine(tickColor, Offset(center.x, center.y - outerR + 6f), Offset(center.x, center.y - outerR + 14f), 2f)
-            drawLine(tickColor, Offset(center.x, center.y + outerR - 6f), Offset(center.x, center.y + outerR - 14f), 2f)
-            drawLine(tickColor, Offset(center.x - outerR + 6f, center.y), Offset(center.x - outerR + 14f, center.y), 2f)
-            drawLine(tickColor, Offset(center.x + outerR - 6f, center.y), Offset(center.x + outerR - 14f, center.y), 2f)
-
-            drawCircle(color = Color(0xFF111827), radius = knobR, center = knobCenter)
+            // 3D Concave rubberized thumbstick cap
             drawCircle(
-                color = if (active) Color.White else accentColor,
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF2D3748), Color(0xFF111827), Color(0xFF05080F)),
+                    center = knobCenter - Offset(knobR * 0.25f, knobR * 0.25f),
+                    radius = knobR * 1.2f
+                ),
+                radius = knobR,
+                center = knobCenter
+            )
+            // Inner concave dish ring
+            drawCircle(
+                color = Color(0xFF090D16),
+                radius = knobR * 0.72f,
+                center = knobCenter
+            )
+            drawCircle(
+                color = if (active) accentColor else Color(0xFF475569),
+                radius = knobR * 0.72f,
+                center = knobCenter,
+                style = Stroke(width = 2.2f)
+            )
+            drawCircle(
+                color = if (active) accentColor.copy(alpha = 0.8f) else Color(0xFF334155),
                 radius = knobR,
                 center = knobCenter,
-                style = Stroke(width = 2.6f)
+                style = Stroke(width = 2f)
             )
-
-            for (ring in 1..3) {
-                val r = knobR * (ring / 4.2f)
-                val dots = ring * 6
-                for (i in 0 until dots) {
-                    val angle = (2.0 * Math.PI * i / dots)
-                    val dx = (cos(angle) * r).toFloat()
-                    val dy = (sin(angle) * r).toFloat()
-                    drawCircle(color = accentColor.copy(alpha = 0.55f), radius = 1.5f, center = knobCenter + Offset(dx, dy))
-                }
-            }
         }
-        if (label.isNotEmpty()) {
+        if (label.isNotEmpty() && editMode) {
             Text(
                 text = label,
-                color = if (active) Color.White else accentColor,
+                color = Color(0xFFFBBF24),
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
             )
         }
     }
@@ -1775,16 +1867,8 @@ fun OledSteeringWheel(
                 center.y + x * sinA + y * cosA
             )
 
-            val arcPad = 5f
-            drawArc(
-                color = Color(0xFF1E293B),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(arcPad, arcPad),
-                size = Size(size.width - arcPad * 2, size.height - arcPad * 2),
-                style = Stroke(width = 4f, cap = StrokeCap.Round)
-            )
+            // Subtle outer telemetry arc
+            val arcPad = 4f
             if (abs(displayDeg) > 1f) {
                 drawArc(
                     color = when {
@@ -1797,44 +1881,61 @@ fun OledSteeringWheel(
                     useCenter = false,
                     topLeft = Offset(arcPad, arcPad),
                     size = Size(size.width - arcPad * 2, size.height - arcPad * 2),
-                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                    style = Stroke(width = 4.5f, cap = StrokeCap.Round)
                 )
             }
 
-            drawCircle(color = Color(0xFF1E293B), radius = rimR, center = center, style = Stroke(width = 18f))
+            // 3 Brushed metallic racing spokes (drawn behind rim for 3D depth)
+            drawLine(color = Color(0xFF334155), start = rot(-rimR + 6f, 4f), end = rot(rimR - 6f, 4f), strokeWidth = 14f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF94A3B8), start = rot(-rimR + 10f, 4f), end = rot(rimR - 10f, 4f), strokeWidth = 5f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF334155), start = center, end = rot(0f, rimR - 6f), strokeWidth = 15f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF94A3B8), start = center, end = rot(0f, rimR - 10f), strokeWidth = 5f, cap = StrokeCap.Round)
+
+            // 3D Dark leather/carbon outer rim with specular bevel
+            drawCircle(color = Color(0xFF0B0F17), radius = rimR, center = center, style = Stroke(width = 22f))
+            drawCircle(color = Color(0xFF1F2937), radius = rimR, center = center, style = Stroke(width = 16f))
+            drawCircle(color = Color(0xFF475569).copy(alpha = 0.55f), radius = rimR - 5f, center = center, style = Stroke(width = 2.5f))
+
+            // 9 & 3 o'clock sculpted racing grip bolsters
             drawArc(
                 color = Color(0xFF334155),
-                startAngle = displayDeg - 30f,
-                sweepAngle = 60f,
+                startAngle = displayDeg - 28f,
+                sweepAngle = 56f,
                 useCenter = false,
                 topLeft = Offset(center.x - rimR, center.y - rimR),
                 size = Size(rimR * 2f, rimR * 2f),
-                style = Stroke(width = 22f, cap = StrokeCap.Round)
+                style = Stroke(width = 21f, cap = StrokeCap.Round)
             )
             drawArc(
                 color = Color(0xFF334155),
-                startAngle = displayDeg + 150f,
-                sweepAngle = 60f,
+                startAngle = displayDeg + 152f,
+                sweepAngle = 56f,
                 useCenter = false,
                 topLeft = Offset(center.x - rimR, center.y - rimR),
                 size = Size(rimR * 2f, rimR * 2f),
-                style = Stroke(width = 22f, cap = StrokeCap.Round)
+                style = Stroke(width = 21f, cap = StrokeCap.Round)
             )
 
-            val rimAccent = when {
-                selected -> Color(0xFFF59E0B)
-                editMode -> Color(0xFFFBBF24)
-                returning -> Color(0xFF22C55E)
-                else -> Color(0xFF38BDF8).copy(alpha = 0.85f)
-            }
-            drawCircle(color = rimAccent, radius = rimR, center = center, style = Stroke(width = if (selected) 3.5f else 2.5f))
-            drawLine(color = Color(0xFFEF4444), start = rot(0f, -rimR + 8f), end = rot(0f, -rimR - 8f), strokeWidth = 10f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF64748B), start = rot(-rimR + 8f, 0f), end = rot(rimR - 8f, 0f), strokeWidth = 8f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF64748B), start = center, end = rot(0f, rimR - 8f), strokeWidth = 8f, cap = StrokeCap.Round)
+            // Red 12-o'clock motorsport alignment stripe
+            drawLine(color = Color(0xFFEF4444), start = rot(0f, -rimR + 9f), end = rot(0f, -rimR - 9f), strokeWidth = 10f, cap = StrokeCap.Round)
 
-            val hubR = (size.minDimension * 0.18f).coerceAtLeast(24f)
-            drawCircle(color = Color(0xFF090D16), radius = hubR, center = center)
-            drawCircle(color = Color(0xFFF59E0B), radius = hubR, center = center, style = Stroke(width = 2.5f))
+            // Metallic center horn hub
+            val hubR = (size.minDimension * 0.19f).coerceAtLeast(25f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF1F2937), Color(0xFF070A12)),
+                    center = center,
+                    radius = hubR
+                ),
+                radius = hubR,
+                center = center
+            )
+            drawCircle(
+                color = if (selected || editMode) Color(0xFFF59E0B) else Color(0xFF64748B),
+                radius = hubR,
+                center = center,
+                style = Stroke(width = 2.5f)
+            )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
