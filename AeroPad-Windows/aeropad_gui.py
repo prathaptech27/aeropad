@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import ctypes
 import glob
 import json
 import math
@@ -28,18 +29,43 @@ LIB_SYNC_PORT = 55129
 SHAPES = ["rect", "circle", "pill"]
 STICK_MODES = ["wasd", "mouse", "arrows", "off"]
 
-BG_DEEP = "#03060D"
-BG_PANEL = "#09101E"
-BG_CARD = "#0F172A"
+BG_DEEP = "#04070E"
+BG_HEADER = "#0A101E"
+BG_PANEL = "#0D1424"
+BG_BAR = "#111A2E"
 BG_INPUT = "#1E293B"
 BORDER_SUBTLE = "#1E293B"
 ACCENT_CYAN = "#38BDF8"
+ACCENT_INDIGO = "#6366F1"
 ACCENT_PURPLE = "#A855F7"
 ACCENT_GREEN = "#22C55E"
 ACCENT_AMBER = "#F59E0B"
 ACCENT_RED = "#EF4444"
-TEXT_PRIMARY = "#F8FAFC"
-TEXT_MUTED = "#94A3B8"
+TEXT_MAIN = "#F8FAFC"
+TEXT_SUB = "#94A3B8"
+
+COLOR_SWATCHES = [
+    ("Cyan", 0xFF38BDF8, "#38BDF8"),
+    ("Emerald", 0xFF22C55E, "#22C55E"),
+    ("Amber", 0xFFF59E0B, "#F59E0B"),
+    ("Rose", 0xFFFB7185, "#FB7185"),
+    ("Purple", 0xFFA855F7, "#A855F7"),
+    ("Blue", 0xFF60A5FA, "#60A5FA"),
+    ("Teal", 0xFF2DD4BF, "#2DD4BF"),
+    ("Silver", 0xFFCBD5E1, "#CBD5E1"),
+]
+
+
+def enable_windows_dpi_awareness():
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
 
 def get_local_ip():
@@ -62,23 +88,12 @@ def slugify(name):
 def tk_event_to_logical_key(event):
     ks = (event.keysym or "").strip()
     special = {
-        "Escape": "Escape",
-        "Tab": "Tab",
-        "ISO_Left_Tab": "Tab",
-        "BackSpace": "Backspace",
-        "Return": "Enter",
-        "KP_Enter": "Enter",
-        "space": "Space",
-        "Shift_L": "ShiftLeft",
-        "Shift_R": "ShiftLeft",
-        "Control_L": "CtrlLeft",
-        "Control_R": "CtrlLeft",
-        "Alt_L": "AltLeft",
-        "Alt_R": "AltLeft",
-        "Up": "ArrowUp",
-        "Down": "ArrowDown",
-        "Left": "ArrowLeft",
-        "Right": "ArrowRight",
+        "Escape": "Escape", "Tab": "Tab", "ISO_Left_Tab": "Tab",
+        "BackSpace": "Backspace", "Return": "Enter", "KP_Enter": "Enter",
+        "space": "Space", "Shift_L": "ShiftLeft", "Shift_R": "ShiftLeft",
+        "Control_L": "CtrlLeft", "Control_R": "CtrlLeft",
+        "Alt_L": "AltLeft", "Alt_R": "AltLeft",
+        "Up": "ArrowUp", "Down": "ArrowDown", "Left": "ArrowLeft", "Right": "ArrowRight",
     }
     if ks in special:
         return special[ks]
@@ -120,15 +135,9 @@ def short_combo_label(combo):
 
 def default_motion():
     return {
-        "enabled": False,
-        "invert": False,
-        "deadzone": 0.08,
-        "sensitivity": 1.0,
-        "negative_key": "KeyA",
-        "positive_key": "KeyD",
-        "wheel_x": 0.39,
-        "wheel_y": 0.28,
-        "wheel_size": 0.22,
+        "enabled": False, "invert": False, "deadzone": 0.08, "sensitivity": 1.0,
+        "negative_key": "KeyA", "positive_key": "KeyD",
+        "wheel_x": 0.39, "wheel_y": 0.28, "wheel_size": 0.22,
     }
 
 
@@ -141,19 +150,19 @@ def default_ps5_profile():
         "left_stick": {"enabled": True, "mode": "wasd", "x": 0.06, "y": 0.65, "size": 0.19, "deadzone": 0.15, "sensitivity": 10.0},
         "right_stick": {"enabled": True, "mode": "mouse", "x": 0.56, "y": 0.25, "size": 0.18, "deadzone": 0.12, "sensitivity": 10.0},
         "controls": [
-            {"id": "l1", "bit_index": 0, "label": "L", "key": "MouseRight", "x": 0.02, "y": 0.03, "width": 0.14, "height": 0.10, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "r1", "bit_index": 1, "label": "R", "key": "MouseLeft",  "x": 0.84, "y": 0.03, "width": 0.14, "height": 0.10, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "up",    "bit_index": 2, "label": "△", "key": "ArrowUp",    "x": 0.115, "y": 0.26, "width": 0.065, "height": 0.12, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "left",  "bit_index": 3, "label": "◁", "key": "ArrowLeft",  "x": 0.045, "y": 0.39, "width": 0.065, "height": 0.12, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "right", "bit_index": 4, "label": "▷", "key": "ArrowRight", "x": 0.185, "y": 0.39, "width": 0.065, "height": 0.12, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "down",  "bit_index": 5, "label": "▽", "key": "ArrowDown",  "x": 0.115, "y": 0.51, "width": 0.065, "height": 0.12, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "play",   "bit_index": 6, "label": "▷",      "key": "Tab",    "x": 0.31, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "select", "bit_index": 7, "label": "SELECT", "key": "KeyM",   "x": 0.45, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "start",  "bit_index": 8, "label": "START",  "key": "Escape", "x": 0.59, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFF9CA3AF, "shape": "rect"},
-            {"id": "tri", "bit_index": 9,  "label": "△", "key": "KeyE",     "x": 0.835, "y": 0.57, "width": 0.075, "height": 0.15, "color": 0xFFD1D5DB, "shape": "circle"},
-            {"id": "sqr", "bit_index": 10, "label": "□", "key": "KeyR",     "x": 0.755, "y": 0.71, "width": 0.075, "height": 0.15, "color": 0xFFD1D5DB, "shape": "circle"},
-            {"id": "cir", "bit_index": 11, "label": "○", "key": "CtrlLeft", "x": 0.915, "y": 0.71, "width": 0.075, "height": 0.15, "color": 0xFFD1D5DB, "shape": "circle"},
-            {"id": "crs", "bit_index": 12, "label": "✕", "key": "Space",    "x": 0.835, "y": 0.84, "width": 0.075, "height": 0.15, "color": 0xFFD1D5DB, "shape": "circle"},
+            {"id": "l1", "bit_index": 0, "label": "L", "key": "MouseRight", "x": 0.02, "y": 0.03, "width": 0.14, "height": 0.10, "color": 0xFF818CF8, "shape": "rect"},
+            {"id": "r1", "bit_index": 1, "label": "R", "key": "MouseLeft",  "x": 0.84, "y": 0.03, "width": 0.14, "height": 0.10, "color": 0xFF818CF8, "shape": "rect"},
+            {"id": "up",    "bit_index": 2, "label": "△", "key": "ArrowUp",    "x": 0.115, "y": 0.26, "width": 0.065, "height": 0.12, "color": 0xFF38BDF8, "shape": "rect"},
+            {"id": "left",  "bit_index": 3, "label": "◁", "key": "ArrowLeft",  "x": 0.045, "y": 0.39, "width": 0.065, "height": 0.12, "color": 0xFF38BDF8, "shape": "rect"},
+            {"id": "right", "bit_index": 4, "label": "▷", "key": "ArrowRight", "x": 0.185, "y": 0.39, "width": 0.065, "height": 0.12, "color": 0xFF38BDF8, "shape": "rect"},
+            {"id": "down",  "bit_index": 5, "label": "▽", "key": "ArrowDown",  "x": 0.115, "y": 0.51, "width": 0.065, "height": 0.12, "color": 0xFF38BDF8, "shape": "rect"},
+            {"id": "play",   "bit_index": 6, "label": "▷",      "key": "Tab",    "x": 0.31, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFFA78BFA, "shape": "rect"},
+            {"id": "select", "bit_index": 7, "label": "SELECT", "key": "KeyM",   "x": 0.45, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFFA78BFA, "shape": "rect"},
+            {"id": "start",  "bit_index": 8, "label": "START",  "key": "Escape", "x": 0.59, "y": 0.84, "width": 0.10, "height": 0.09, "color": 0xFFA78BFA, "shape": "rect"},
+            {"id": "tri", "bit_index": 9,  "label": "△", "key": "KeyE",     "x": 0.835, "y": 0.57, "width": 0.075, "height": 0.15, "color": 0xFF4ADE80, "shape": "circle"},
+            {"id": "sqr", "bit_index": 10, "label": "□", "key": "KeyR",     "x": 0.755, "y": 0.71, "width": 0.075, "height": 0.15, "color": 0xFFF472B6, "shape": "circle"},
+            {"id": "cir", "bit_index": 11, "label": "○", "key": "CtrlLeft", "x": 0.915, "y": 0.71, "width": 0.075, "height": 0.15, "color": 0xFFFB7185, "shape": "circle"},
+            {"id": "crs", "bit_index": 12, "label": "✕", "key": "Space",    "x": 0.835, "y": 0.84, "width": 0.075, "height": 0.15, "color": 0xFF60A5FA, "shape": "circle"},
         ],
     }
 
@@ -168,6 +177,16 @@ def draw_rounded_rect(canvas, x1, y1, x2, y2, r, **kwargs):
     return canvas.create_polygon(points, smooth=True, **kwargs)
 
 
+def _blend_dark(hex_col, ratio=0.25):
+    try:
+        h = hex_col.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        br, bg, bb = 11, 17, 32
+        return f"#{int(br + (r - br) * ratio):02x}{int(bg + (g - bg) * ratio):02x}{int(bb + (b - bb) * ratio):02x}"
+    except Exception:
+        return "#111827"
+
+
 def _symbol_and_color(cid, label, raw_color=0xFF9CA3AF):
     k = str(label or "").strip().upper()
     i = str(cid or "").strip().lower()
@@ -176,56 +195,69 @@ def _symbol_and_color(cid, label, raw_color=0xFF9CA3AF):
         "SQR": ("□", "#F472B6"), "□": ("□", "#F472B6"),
         "CIR": ("○", "#FB7185"), "○": ("○", "#FB7185"),
         "X": ("✕", "#60A5FA"), "✕": ("✕", "#60A5FA"),
-        "UP": ("▲", "#E2E8F0"), "DN": ("▼", "#E2E8F0"), "DOWN": ("▼", "#E2E8F0"),
-        "LT": ("◀", "#E2E8F0"), "LEFT": ("◀", "#E2E8F0"),
-        "RT": ("▶", "#E2E8F0"), "RIGHT": ("▶", "#E2E8F0"),
-        "PLAY": ("▶", "#E2E8F0"), "PAUSE": ("⏸", "#E2E8F0"),
+        "UP": ("▲", "#38BDF8"), "DN": ("▼", "#38BDF8"), "DOWN": ("▼", "#38BDF8"),
+        "LT": ("◀", "#38BDF8"), "LEFT": ("◀", "#38BDF8"),
+        "RT": ("▶", "#38BDF8"), "RIGHT": ("▶", "#38BDF8"),
+        "PLAY": ("▶", "#A78BFA"), "PAUSE": ("⏸", "#A78BFA"),
         "SCOPE": ("⊕", "#38BDF8"), "AIM": ("⊕", "#38BDF8"), "FIRE": ("⌖", "#FB7185"),
-        "MED": ("✚", "#4ADE80"), "RELOAD": ("↻", "#38BDF8"), "BAG": ("▤", "#E2E8F0"),
-        "JUMP": ("⬆", "#E2E8F0"), "CROUCH": ("⬇", "#E2E8F0"), "PRONE": ("▬", "#E2E8F0"),
-        "RUN": ("»", "#E2E8F0"), "SPRINT": ("»", "#E2E8F0"), "GLOO": ("⛨", "#38BDF8"),
-        "NADE": ("◉", "#F59E0B"), "MELEE": ("⚔", "#E2E8F0"),
+        "MED": ("✚", "#4ADE80"), "RELOAD": ("↻", "#38BDF8"), "BAG": ("▤", "#CBD5E1"),
+        "JUMP": ("⬆", "#38BDF8"), "CROUCH": ("⬇", "#A78BFA"), "PRONE": ("▬", "#CBD5E1"),
+        "RUN": ("»", "#2DD4BF"), "SPRINT": ("»", "#2DD4BF"), "GLOO": ("⛨", "#38BDF8"),
+        "NADE": ("◉", "#F59E0B"), "MELEE": ("⚔", "#CBD5E1"),
         "GAS": ("⏫", "#4ADE80"), "BRAKE": ("⏹", "#FB7185"), "BRK": ("⏹", "#FB7185"),
         "NITRO": ("⚡", "#38BDF8"), "DRIFT": ("↷", "#F59E0B"),
-        "HORN": ("♪", "#E2E8F0"), "CAM": ("◎", "#38BDF8"),
+        "HORN": ("♪", "#CBD5E1"), "CAM": ("◎", "#38BDF8"),
     }
     id_map = {
         "tri": ("△", "#4ADE80"), "triangle": ("△", "#4ADE80"),
         "sqr": ("□", "#F472B6"), "square": ("□", "#F472B6"),
         "cir": ("○", "#FB7185"), "circle": ("○", "#FB7185"),
         "crs": ("✕", "#60A5FA"), "cross": ("✕", "#60A5FA"),
-        "up": ("▲", "#E2E8F0"), "dpad_up": ("▲", "#E2E8F0"),
-        "down": ("▼", "#E2E8F0"), "dpad_down": ("▼", "#E2E8F0"),
-        "left": ("◀", "#E2E8F0"), "dpad_left": ("◀", "#E2E8F0"),
-        "right": ("▶", "#E2E8F0"), "dpad_right": ("▶", "#E2E8F0"),
-        "play": ("▶", "#E2E8F0"), "pause": ("⏸", "#E2E8F0"),
+        "up": ("▲", "#38BDF8"), "dpad_up": ("▲", "#38BDF8"),
+        "down": ("▼", "#38BDF8"), "dpad_down": ("▼", "#38BDF8"),
+        "left": ("◀", "#38BDF8"), "dpad_left": ("◀", "#38BDF8"),
+        "right": ("▶", "#38BDF8"), "dpad_right": ("▶", "#38BDF8"),
+        "play": ("▶", "#A78BFA"), "pause": ("⏸", "#A78BFA"),
+        "l1": ("L", "#818CF8"), "r1": ("R", "#818CF8"),
+        "select": ("SELECT", "#A78BFA"), "start": ("START", "#A78BFA"),
         "scope": ("⊕", "#38BDF8"), "ads": ("⊕", "#38BDF8"),
         "l_fire": ("⌖", "#FB7185"), "r_fire": ("⌖", "#FB7185"), "fire": ("⌖", "#FB7185"),
-        "medkit": ("✚", "#4ADE80"), "reload": ("↻", "#38BDF8"), "bag": ("▤", "#E2E8F0"),
-        "jump": ("⬆", "#E2E8F0"), "crouch": ("⬇", "#E2E8F0"), "prone": ("▬", "#E2E8F0"),
-        "sprint": ("»", "#E2E8F0"), "gloo": ("⛨", "#38BDF8"), "nade": ("◉", "#F59E0B"),
-        "melee": ("⚔", "#E2E8F0"), "gas": ("⏫", "#4ADE80"), "brake": ("⏹", "#FB7185"),
-        "nitro": ("⚡", "#38BDF8"), "hbrake": ("↷", "#F59E0B"), "horn": ("♪", "#E2E8F0"), "cam": ("◎", "#38BDF8"),
+        "medkit": ("✚", "#4ADE80"), "reload": ("↻", "#38BDF8"), "bag": ("▤", "#CBD5E1"),
+        "jump": ("⬆", "#38BDF8"), "crouch": ("⬇", "#A78BFA"), "prone": ("▬", "#CBD5E1"),
+        "sprint": ("»", "#2DD4BF"), "gloo": ("⛨", "#38BDF8"), "nade": ("◉", "#F59E0B"),
+        "melee": ("⚔", "#CBD5E1"), "gas": ("⏫", "#4ADE80"), "brake": ("⏹", "#FB7185"),
+        "nitro": ("⚡", "#38BDF8"), "hbrake": ("↷", "#F59E0B"), "horn": ("♪", "#CBD5E1"), "cam": ("◎", "#38BDF8"),
     }
+    sym = str(label or "")
+    default_col = "#38BDF8"
     if k in mapping:
-        return mapping[k]
-    if i in id_map:
-        return id_map[i]
+        sym, default_col = mapping[k]
+    elif i in id_map:
+        sym, default_col = id_map[i]
+
     try:
-        rgb = int(raw_color) & 0xFFFFFF
-        hex_col = f"#{rgb:06x}" if rgb else "#CBD5E1"
+        raw_int = int(raw_color)
+        if raw_int not in (0xFF9CA3AF, 0xFFD1D5DB, 0):
+            return sym, f"#{raw_int & 0xFFFFFF:06x}"
     except Exception:
-        hex_col = "#CBD5E1"
-    return str(label or ""), hex_col
+        pass
+    return sym, default_col
 
 
 class AeroPadDesktopApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("AeroPad Studio — Flagship Controller Hub")
-        self.root.geometry("1180x820")
-        self.root.minsize(980, 680)
+        self.root.title(f"AeroPad Studio v{updater.APP_VERSION}")
         self.root.configure(bg=BG_DEEP)
+
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        win_w = min(1140, max(880, int(sw * 0.88)))
+        win_h = min(720, max(540, int(sh * 0.85)))
+        pos_x = max(0, (sw - win_w) // 2)
+        pos_y = max(0, (sh - win_h) // 2 - 15)
+        self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self.root.minsize(840, 520)
 
         self.proc = None
         self.qr_photo = None
@@ -242,6 +274,8 @@ class AeroPadDesktopApp:
         self.sync_version = 0
         self.server_running = True
         self.pending_update = None
+        self.active_tab = "PROFILES"
+        self.logs_expanded = False
 
         os.makedirs(PROFILES_DIR, exist_ok=True)
         if not any(f.endswith(".json") for f in os.listdir(PROFILES_DIR)):
@@ -266,24 +300,24 @@ class AeroPadDesktopApp:
             pass
         style.configure(
             "Dark.TCombobox",
-            fieldbackground=BG_CARD,
+            fieldbackground=BG_INPUT,
             background=BG_INPUT,
-            foreground=TEXT_PRIMARY,
+            foreground=TEXT_MAIN,
             arrowcolor=ACCENT_CYAN,
             bordercolor="#334155",
             lightcolor="#334155",
             darkcolor="#334155",
-            padding=5,
+            padding=4,
         )
         style.map(
             "Dark.TCombobox",
-            fieldbackground=[("readonly", BG_CARD)],
-            foreground=[("readonly", TEXT_PRIMARY)],
-            selectbackground=[("readonly", BG_CARD)],
-            selectforeground=[("readonly", TEXT_PRIMARY)],
+            fieldbackground=[("readonly", BG_INPUT)],
+            foreground=[("readonly", TEXT_MAIN)],
+            selectbackground=[("readonly", BG_INPUT)],
+            selectforeground=[("readonly", TEXT_MAIN)],
         )
-        self.root.option_add("*TCombobox*Listbox.background", BG_CARD)
-        self.root.option_add("*TCombobox*Listbox.foreground", TEXT_PRIMARY)
+        self.root.option_add("*TCombobox*Listbox.background", BG_PANEL)
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT_MAIN)
         self.root.option_add("*TCombobox*Listbox.selectBackground", "#0284C7")
         self.root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
 
@@ -311,6 +345,211 @@ class AeroPadDesktopApp:
             c.setdefault("color", 0xFF9CA3AF)
             c.setdefault("shape", "circle" if c.get("id") in ("tri", "sqr", "cir", "crs") else "rect")
         return base
+
+    def _btn(self, parent, text, cmd, bg=BG_INPUT, fg=TEXT_MAIN, border="#334155", padx=11, pady=5, bold=True):
+        return tk.Button(
+            parent, text=text, command=cmd, bg=bg, fg=fg,
+            activebackground=bg, activeforeground=fg,
+            highlightbackground=border, highlightthickness=1,
+            relief="flat", bd=0, padx=padx, pady=pady,
+            font=("Segoe UI", 9, "bold" if bold else "normal"), cursor="hand2"
+        )
+
+    def build_ui(self):
+        # 1. Clean Top Header Bar
+        top = tk.Frame(self.root, bg=BG_HEADER, padx=14, pady=9, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        top.pack(fill="x", padx=10, pady=(8, 5))
+
+        qr_wrap = tk.Frame(top, bg="white", padx=2, pady=2)
+        qr_wrap.pack(side="left", padx=(0, 12))
+        self.qr_label = tk.Label(qr_wrap, bg="white", bd=0)
+        self.qr_label.pack()
+
+        info = tk.Frame(top, bg=BG_HEADER)
+        info.pack(side="left")
+        tk.Label(info, text="AEROPAD STUDIO · SCAN QR OR ENTER IP", bg=BG_HEADER, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        self.ip_var = tk.StringVar(value="Detecting...")
+        tk.Label(info, textvariable=self.ip_var, bg=BG_HEADER, fg=TEXT_MAIN, font=("Consolas", 17, "bold")).pack(anchor="w")
+        self.status_var = tk.StringVar(value="○ Receiver offline — click START RECEIVER")
+        self.status_lbl = tk.Label(info, textvariable=self.status_var, bg=BG_HEADER, fg=TEXT_SUB, font=("Segoe UI", 8, "bold"))
+        self.status_lbl.pack(anchor="w")
+
+        right_btns = tk.Frame(top, bg=BG_HEADER)
+        right_btns.pack(side="right")
+
+        self.update_btn = tk.Button(
+            right_btns, text=f"CHECK UPDATE (v{updater.APP_VERSION})",
+            bg=BG_PANEL, fg=ACCENT_CYAN, activebackground=BG_INPUT, activeforeground="white",
+            highlightbackground=ACCENT_CYAN, highlightthickness=1,
+            relief="flat", bd=0, padx=11, pady=7, font=("Segoe UI", 9, "bold"),
+            cursor="hand2", command=self.on_update_click
+        )
+        self.update_btn.pack(side="left", padx=4)
+
+        self._btn(right_btns, "SYNC TO PHONE ▶", self.apply_to_phone_and_pc, bg=ACCENT_AMBER, fg="#04070E", border="#FCD34D", padx=13, pady=7).pack(side="left", padx=4)
+        self.toggle_btn = self._btn(right_btns, "▶ START RECEIVER", self.toggle_receiver, bg="#16A34A", fg="white", border="#4ADE80", padx=15, pady=7)
+        self.toggle_btn.pack(side="left", padx=(4, 0))
+
+        # 2. Phone-Matched 4-Tab Category Strip
+        tab_strip = tk.Frame(self.root, bg=BG_PANEL, padx=10, pady=6, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        tab_strip.pack(fill="x", padx=10, pady=(0, 4))
+
+        self.tab_buttons = {}
+        tabs = [
+            ("PROFILES", "PROFILES", ACCENT_CYAN),
+            ("EDIT", "EDIT KEYS", ACCENT_AMBER),
+            ("SETTINGS", "SETTINGS & STEERING", ACCENT_PURPLE),
+            ("CONNECT", "CONNECT & UPDATE", ACCENT_GREEN),
+        ]
+        for tid, label, accent in tabs:
+            b = tk.Button(
+                tab_strip, text=label, command=lambda t=tid: self.switch_tab(t),
+                bg=BG_BAR, fg=TEXT_SUB, activebackground=BG_INPUT, activeforeground="white",
+                highlightbackground=BORDER_SUBTLE, highlightthickness=1,
+                relief="flat", bd=0, padx=14, pady=5, font=("Segoe UI", 9, "bold"), cursor="hand2"
+            )
+            b.pack(side="left", padx=(0, 6))
+            self.tab_buttons[tid] = (b, accent)
+
+        self.active_prof_badge = tk.StringVar(value="Active: PS5 — OLED")
+        tk.Label(tab_strip, textvariable=self.active_prof_badge, bg=BG_PANEL, fg=TEXT_SUB, font=("Segoe UI", 9, "bold")).pack(side="right", padx=6)
+
+        # 3. Single Dynamic Sub-Toolbar
+        self.sub_container = tk.Frame(self.root, bg=BG_BAR, padx=12, pady=7, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        self.sub_container.pack(fill="x", padx=10, pady=(0, 6))
+
+        self.tab_frames = {}
+
+        f_prof = tk.Frame(self.sub_container, bg=BG_BAR)
+        tk.Label(f_prof, text="GAME PROFILE:", bg=BG_BAR, fg=ACCENT_CYAN, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
+        self.profile_cb = ttk.Combobox(f_prof, width=26, state="readonly", style="Dark.TCombobox", font=("Segoe UI", 9, "bold"))
+        self.profile_cb.pack(side="left", padx=(0, 10))
+        self.profile_cb.bind("<<ComboboxSelected>>", self.on_profile_selected)
+        self._btn(f_prof, "SAVE", self.save_current_profile, bg="#16A34A", border="#4ADE80").pack(side="left", padx=4)
+        self._btn(f_prof, "+ NEW PROFILE", self.save_as_new_profile, bg="#0284C7", border=ACCENT_CYAN).pack(side="left", padx=4)
+        self._btn(f_prof, "DELETE", self.delete_current_profile, bg="#7F1D1D", border=ACCENT_RED, bold=False).pack(side="left", padx=4)
+        self.tab_frames["PROFILES"] = f_prof
+
+        f_edit = tk.Frame(self.sub_container, bg=BG_BAR)
+        self._btn(f_edit, "+ ADD KEY", self.add_new_key, bg="#0F766E", border="#2DD4BF").pack(side="left", padx=(0, 6))
+        self._btn(f_edit, "BIND / COLOR KEY", self.edit_selected_popup, bg=BG_INPUT, border=ACCENT_CYAN).pack(side="left", padx=4)
+        self._btn(f_edit, "SIZE -", lambda: self.resize_selected(-0.015, -0.02), bg=BG_INPUT).pack(side="left", padx=4)
+        self._btn(f_edit, "SIZE +", lambda: self.resize_selected(0.015, 0.02), bg=BG_INPUT).pack(side="left", padx=4)
+        self._btn(f_edit, "DELETE KEY", self.delete_selected_key, bg="#991B1B", border=ACCENT_RED).pack(side="left", padx=4)
+        tk.Label(f_edit, text="Tip: Click any button on canvas to bind keys & color · Drag to move", bg=BG_BAR, fg=TEXT_SUB, font=("Segoe UI", 8)).pack(side="right")
+        self.tab_frames["EDIT"] = f_edit
+
+        f_set = tk.Frame(self.sub_container, bg=BG_BAR)
+        tk.Label(f_set, text="L-STICK:", bg=BG_BAR, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.l_mode = ttk.Combobox(f_set, values=STICK_MODES, width=8, state="readonly", style="Dark.TCombobox")
+        self.l_mode.pack(side="left", padx=(4, 12))
+        self.l_mode.bind("<<ComboboxSelected>>", lambda _e: self.update_hardware_from_ui(push_pc=True))
+
+        tk.Label(f_set, text="R-STICK:", bg=BG_BAR, fg=ACCENT_PURPLE, font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.r_mode = ttk.Combobox(f_set, values=STICK_MODES, width=8, state="readonly", style="Dark.TCombobox")
+        self.r_mode.pack(side="left", padx=(4, 14))
+        self.r_mode.bind("<<ComboboxSelected>>", lambda _e: self.update_hardware_from_ui(push_pc=True))
+
+        self.gyro_var = tk.BooleanVar()
+        tk.Checkbutton(
+            f_set, text="Tilt Wheel (L/R)", variable=self.gyro_var,
+            command=lambda: self.update_hardware_from_ui(push_pc=True),
+            bg=BG_BAR, fg=TEXT_MAIN, selectcolor=BG_DEEP,
+            activebackground=BG_BAR, activeforeground=TEXT_MAIN, font=("Segoe UI", 9, "bold")
+        ).pack(side="left", padx=(0, 6))
+
+        self.invert_var = tk.BooleanVar()
+        tk.Checkbutton(
+            f_set, text="Invert", variable=self.invert_var,
+            command=lambda: self.update_hardware_from_ui(push_pc=True),
+            bg=BG_BAR, fg=TEXT_SUB, selectcolor=BG_DEEP,
+            activebackground=BG_BAR, activeforeground=TEXT_MAIN, font=("Segoe UI", 8, "bold")
+        ).pack(side="left", padx=(0, 12))
+
+        tk.Label(f_set, text="STEER SENS:", bg=BG_BAR, fg=ACCENT_AMBER, font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.steer_sens_var = tk.DoubleVar(value=1.0)
+        tk.Scale(
+            f_set, from_=0.5, to=2.5, resolution=0.1, orient="horizontal",
+            variable=self.steer_sens_var, length=100, showvalue=True,
+            bg=BG_BAR, fg=TEXT_MAIN, troughcolor=BG_INPUT,
+            highlightthickness=0, bd=0, sliderrelief="flat",
+            command=self.on_sens_change
+        ).pack(side="left", padx=(4, 12))
+
+        tk.Label(f_set, text="MOUSE SENS:", bg=BG_BAR, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(side="left")
+        self.sens_var = tk.DoubleVar(value=10.0)
+        tk.Scale(
+            f_set, from_=1, to=25, resolution=1, orient="horizontal",
+            variable=self.sens_var, length=100, showvalue=True,
+            bg=BG_BAR, fg=TEXT_MAIN, troughcolor=BG_INPUT,
+            highlightthickness=0, bd=0, sliderrelief="flat",
+            command=self.on_sens_change
+        ).pack(side="left", padx=(4, 0))
+        self.tab_frames["SETTINGS"] = f_set
+
+        f_conn = tk.Frame(self.sub_container, bg=BG_BAR)
+        self._btn(f_conn, "↻ REFRESH IP & QR", self.refresh_ip, bg=BG_INPUT, border=ACCENT_CYAN).pack(side="left", padx=(0, 8))
+        self.connect_upd_btn = self._btn(
+            f_conn, f"CHECK FOR UPDATES (v{updater.APP_VERSION})", self.on_update_click,
+            bg="#16A34A", fg="white", border="#4ADE80"
+        )
+        self.connect_upd_btn.pack(side="left", padx=4)
+        tk.Label(f_conn, text="Ports: UDP 55123 (Input) · TCP 55124/55127-55129 (Sync)", bg=BG_BAR, fg=TEXT_SUB, font=("Consolas", 8)).pack(side="right")
+        self.tab_frames["CONNECT"] = f_conn
+
+        self.switch_tab("PROFILES")
+
+        # 4. Full-Width Edge-to-Edge OLED Controller Canvas
+        canvas_wrap = tk.Frame(self.root, bg="#1E293B", padx=1, pady=1)
+        canvas_wrap.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+
+        self.canvas = tk.Canvas(canvas_wrap, bg="#040812", highlightthickness=0, cursor="hand2")
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Configure>", lambda _e: self.redraw_canvas())
+        self.canvas.bind("<ButtonPress-1>", self.on_canvas_down)
+        self.canvas.bind("<B1-Motion>", self.on_canvas_drag)
+        self.canvas.bind("<ButtonRelease-1>", self.on_canvas_up)
+
+        # 5. Collapsible 1-Line Status & Console Footer
+        footer = tk.Frame(self.root, bg=BG_HEADER, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        footer.pack(fill="x", padx=10, pady=(0, 8))
+
+        f_top = tk.Frame(footer, bg=BG_HEADER, padx=10, pady=5)
+        f_top.pack(fill="x")
+        self.last_log_var = tk.StringVar(value="Ready — click START RECEIVER and connect from your phone.")
+        tk.Label(f_top, textvariable=self.last_log_var, bg=BG_HEADER, fg="#4ADE80", font=("Consolas", 8, "bold")).pack(side="left")
+        self.log_toggle_btn = tk.Button(
+            f_top, text="Logs ▸", command=self.toggle_logs,
+            bg=BG_INPUT, fg=TEXT_SUB, relief="flat", bd=0, padx=8, pady=2,
+            font=("Segoe UI", 8, "bold"), cursor="hand2"
+        )
+        self.log_toggle_btn.pack(side="right")
+
+        self.log_text = tk.Text(
+            footer, bg="#020408", fg="#4ADE80", font=("Consolas", 8),
+            state="disabled", height=4, relief="flat", bd=0, padx=10, pady=4
+        )
+
+    def switch_tab(self, tab_id):
+        self.active_tab = tab_id
+        for tid, frame in self.tab_frames.items():
+            frame.pack_forget()
+        self.tab_frames[tab_id].pack(fill="x")
+
+        for tid, (btn, accent) in self.tab_buttons.items():
+            if tid == tab_id:
+                btn.configure(bg=_blend_dark(accent, 0.35), fg="white", highlightbackground=accent)
+            else:
+                btn.configure(bg=BG_BAR, fg=TEXT_SUB, highlightbackground=BORDER_SUBTLE)
+
+    def toggle_logs(self):
+        self.logs_expanded = not self.logs_expanded
+        if self.logs_expanded:
+            self.log_text.pack(fill="x")
+            self.log_toggle_btn.configure(text="Logs ▾")
+        else:
+            self.log_text.pack_forget()
+            self.log_toggle_btn.configure(text="Logs ▸")
 
     def reload_profile_list(self, select_name=None, select_first=False, select_id=None):
         self.profiles_map.clear()
@@ -348,6 +587,11 @@ class AeroPadDesktopApp:
             self.profile_cb.set(preferred)
             self.load_profile_file(self.profiles_map[preferred])
 
+    def on_profile_selected(self, _event):
+        fpath = self.profiles_map.get(self.profile_cb.get())
+        if fpath:
+            self.load_profile_file(fpath)
+
     def load_profile_file(self, fpath):
         try:
             with open(fpath, "r", encoding="utf-8-sig") as f:
@@ -359,139 +603,6 @@ class AeroPadDesktopApp:
             self.log(f"Loaded profile: {self.profile.get('name')}")
         except Exception as e:
             messagebox.showerror("Load Error", f"Could not load profile:\n{e}")
-
-    def _pill_btn(self, parent, text, cmd, bg=BG_INPUT, fg=TEXT_PRIMARY, border="#334155", padx=12, pady=5, bold=True):
-        font = ("Segoe UI", 9, "bold" if bold else "normal")
-        return tk.Button(
-            parent, text=text, command=cmd, bg=bg, fg=fg,
-            activebackground=bg, activeforeground=fg,
-            highlightbackground=border, highlightthickness=1,
-            relief="flat", bd=0, padx=padx, pady=pady, font=font, cursor="hand2"
-        )
-
-    def build_ui(self):
-        # 1. Top Flagship OLED Telemetry Header
-        top = tk.Frame(self.root, bg=BG_PANEL, padx=16, pady=12, highlightbackground="#1E293B", highlightthickness=1)
-        top.pack(fill="x", padx=14, pady=(12, 8))
-
-        qr_wrap = tk.Frame(top, bg="white", padx=3, pady=3)
-        qr_wrap.pack(side="left", padx=(0, 16))
-        self.qr_label = tk.Label(qr_wrap, bg="white", bd=0)
-        self.qr_label.pack()
-
-        info = tk.Frame(top, bg=BG_PANEL)
-        info.pack(side="left")
-        tk.Label(info, text="AEROPAD STUDIO · PRO CONTROLLER HUB", bg=BG_PANEL, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(anchor="w")
-        self.ip_var = tk.StringVar(value="Detecting...")
-        tk.Label(info, textvariable=self.ip_var, bg=BG_PANEL, fg=TEXT_PRIMARY, font=("Consolas", 22, "bold")).pack(anchor="w")
-        self.status_var = tk.StringVar(value="○ Receiver offline — click START RECEIVER")
-        self.status_lbl = tk.Label(info, textvariable=self.status_var, bg=BG_PANEL, fg=TEXT_MUTED, font=("Segoe UI", 9, "bold"))
-        self.status_lbl.pack(anchor="w", pady=(2, 0))
-
-        right_btns = tk.Frame(top, bg=BG_PANEL)
-        right_btns.pack(side="right")
-
-        self.update_btn = tk.Button(
-            right_btns, text=f"CHECK UPDATE (v{updater.APP_VERSION})",
-            bg=BG_CARD, fg=TEXT_MUTED, activebackground=BG_INPUT, activeforeground="white",
-            highlightbackground="#334155", highlightthickness=1,
-            relief="flat", bd=0, padx=12, pady=7, font=("Segoe UI", 9, "bold"),
-            cursor="hand2", command=self.on_update_click
-        )
-        self.update_btn.pack(side="left", padx=5)
-
-        self._pill_btn(right_btns, "↻ IP", self.refresh_ip, bg=BG_INPUT, pady=7).pack(side="left", padx=5)
-        self.toggle_btn = self._pill_btn(right_btns, "▶ START RECEIVER", self.toggle_receiver, bg="#16A34A", fg="white", border="#4ADE80", padx=18, pady=7)
-        self.toggle_btn.pack(side="left", padx=(5, 0))
-
-        # 2. Unified Command & Studio Toolbar (Clean Single-Line Actions + Hardware Bar)
-        pbar = tk.Frame(self.root, bg=BG_PANEL, padx=14, pady=9, highlightbackground="#1E293B", highlightthickness=1)
-        pbar.pack(fill="x", padx=14, pady=(0, 8))
-
-        tk.Label(pbar, text="PROFILE", bg=BG_PANEL, fg=ACCENT_CYAN, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
-        self.profile_cb = ttk.Combobox(pbar, width=24, state="readonly", style="Dark.TCombobox", font=("Segoe UI", 9, "bold"))
-        self.profile_cb.pack(side="left", padx=(0, 10))
-        self.profile_cb.bind("<<ComboboxSelected>>", self.on_profile_selected)
-
-        self._pill_btn(pbar, "+ KEY", self.add_new_key, bg="#0F766E", border="#2DD4BF").pack(side="left", padx=4)
-        self._pill_btn(pbar, "EDIT SELECTED", self.edit_selected_popup, bg="#1E293B", border="#38BDF8").pack(side="left", padx=4)
-        self._pill_btn(pbar, "SAVE", self.save_current_profile, bg="#16A34A", border="#4ADE80").pack(side="left", padx=4)
-        self._pill_btn(pbar, "+ NEW PROFILE", self.save_as_new_profile, bg="#0284C7", border="#38BDF8").pack(side="left", padx=4)
-        self._pill_btn(pbar, "DELETE", self.delete_current_profile, bg="#7F1D1D", border="#EF4444", bold=False).pack(side="left", padx=4)
-
-        self._pill_btn(pbar, "SYNC TO PHONE & PC ▶", self.apply_to_phone_and_pc, bg=ACCENT_AMBER, fg="#04070E", border="#FCD34D", padx=16).pack(side="right")
-
-        # 3. Hardware & Sensitivity Bar
-        bar2 = tk.Frame(self.root, bg=BG_CARD, padx=14, pady=7, highlightbackground="#1E293B", highlightthickness=1)
-        bar2.pack(fill="x", padx=14, pady=(0, 8))
-
-        tk.Label(bar2, text="L-STICK", bg=BG_CARD, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(side="left")
-        self.l_mode = ttk.Combobox(bar2, values=STICK_MODES, width=8, state="readonly", style="Dark.TCombobox")
-        self.l_mode.pack(side="left", padx=(5, 14))
-        self.l_mode.bind("<<ComboboxSelected>>", lambda _e: self.update_hardware_from_ui(push_pc=True))
-
-        tk.Label(bar2, text="R-STICK", bg=BG_CARD, fg=ACCENT_PURPLE, font=("Segoe UI", 8, "bold")).pack(side="left")
-        self.r_mode = ttk.Combobox(bar2, values=STICK_MODES, width=8, state="readonly", style="Dark.TCombobox")
-        self.r_mode.pack(side="left", padx=(5, 16))
-        self.r_mode.bind("<<ComboboxSelected>>", lambda _e: self.update_hardware_from_ui(push_pc=True))
-
-        self.gyro_var = tk.BooleanVar()
-        tk.Checkbutton(
-            bar2, text="Tilt Wheel", variable=self.gyro_var,
-            command=lambda: self.update_hardware_from_ui(push_pc=True),
-            bg=BG_CARD, fg=TEXT_PRIMARY, selectcolor=BG_DEEP,
-            activebackground=BG_CARD, activeforeground=TEXT_PRIMARY, font=("Segoe UI", 9, "bold")
-        ).pack(side="left", padx=(0, 8))
-
-        self.invert_var = tk.BooleanVar()
-        tk.Checkbutton(
-            bar2, text="Invert", variable=self.invert_var,
-            command=lambda: self.update_hardware_from_ui(push_pc=True),
-            bg=BG_CARD, fg=TEXT_MUTED, selectcolor=BG_DEEP,
-            activebackground=BG_CARD, activeforeground=TEXT_PRIMARY, font=("Segoe UI", 8, "bold")
-        ).pack(side="left", padx=(0, 14))
-
-        tk.Label(bar2, text="STEER SENS", bg=BG_CARD, fg=ACCENT_AMBER, font=("Segoe UI", 8, "bold")).pack(side="left")
-        self.steer_sens_var = tk.DoubleVar(value=1.0)
-        tk.Scale(
-            bar2, from_=0.5, to=2.5, resolution=0.1, orient="horizontal",
-            variable=self.steer_sens_var, length=110, showvalue=True,
-            bg=BG_CARD, fg=TEXT_PRIMARY, troughcolor=BG_INPUT,
-            highlightthickness=0, bd=0, sliderrelief="flat",
-            command=self.on_sens_change
-        ).pack(side="left", padx=(4, 14))
-
-        tk.Label(bar2, text="MOUSE SENS", bg=BG_CARD, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(side="left")
-        self.sens_var = tk.DoubleVar(value=10.0)
-        tk.Scale(
-            bar2, from_=1, to=25, resolution=1, orient="horizontal",
-            variable=self.sens_var, length=110, showvalue=True,
-            bg=BG_CARD, fg=TEXT_PRIMARY, troughcolor=BG_INPUT,
-            highlightthickness=0, bd=0, sliderrelief="flat",
-            command=self.on_sens_change
-        ).pack(side="left", padx=(4, 14))
-
-        self._pill_btn(bar2, "Size+", lambda: self.resize_selected(0.015, 0.02), bg=BG_INPUT, padx=8, pady=3).pack(side="right", padx=2)
-        self._pill_btn(bar2, "Size-", lambda: self.resize_selected(-0.015, -0.02), bg=BG_INPUT, padx=8, pady=3).pack(side="right", padx=2)
-        tk.Label(bar2, text="Click key to bind · Drag to move", bg=BG_CARD, fg=TEXT_MUTED, font=("Segoe UI", 8)).pack(side="right", padx=(0, 8))
-
-        # 4. OLED Interactive Controller Canvas
-        canvas_wrap = tk.Frame(self.root, bg="#1E293B", padx=1, pady=1)
-        canvas_wrap.pack(fill="both", expand=True, padx=14, pady=(0, 8))
-
-        self.canvas = tk.Canvas(canvas_wrap, bg="#040812", highlightthickness=0, cursor="hand2")
-        self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Configure>", lambda _e: self.redraw_canvas())
-        self.canvas.bind("<ButtonPress-1>", self.on_canvas_down)
-        self.canvas.bind("<B1-Motion>", self.on_canvas_drag)
-        self.canvas.bind("<ButtonRelease-1>", self.on_canvas_up)
-
-        # 5. Telemetry Log Console
-        self.log_text = tk.Text(
-            self.root, bg="#020408", fg="#4ADE80", font=("Consolas", 8),
-            state="disabled", height=4, relief="flat", bd=0, padx=10, pady=5
-        )
-        self.log_text.pack(fill="x", padx=14, pady=(0, 12))
 
     def _start_update_check(self, manual=False):
         def _run():
@@ -508,7 +619,11 @@ class AeroPadDesktopApp:
     def _show_latest_button(self, notify=False):
         self.update_btn.configure(
             text=f"LATEST v{updater.APP_VERSION}",
-            bg=BG_CARD, fg=TEXT_MUTED, highlightbackground="#1E293B", state="normal"
+            bg=BG_PANEL, fg=TEXT_SUB, highlightbackground="#334155", state="normal"
+        )
+        self.connect_upd_btn.configure(
+            text=f"CHECK FOR UPDATES (v{updater.APP_VERSION})",
+            bg=BG_INPUT, fg=TEXT_MAIN, highlightbackground=ACCENT_CYAN, state="normal"
         )
         if notify:
             messagebox.showinfo("AeroPad Up to Date", f"You are running the latest version (v{updater.APP_VERSION}).", parent=self.root)
@@ -518,6 +633,11 @@ class AeroPadDesktopApp:
             text=f"⬇ UPDATE TO v{ver}",
             bg="#16A34A", fg="white", highlightbackground="#4ADE80", state="normal"
         )
+        self.connect_upd_btn.configure(
+            text=f"⬇ INSTALL UPDATE v{ver}",
+            bg="#16A34A", fg="white", highlightbackground="#4ADE80", state="normal"
+        )
+        self.log(f"Update available: AeroPad v{ver} — click UPDATE TO v{ver} in the top bar.")
 
     def on_update_click(self):
         if not self.pending_update:
@@ -526,6 +646,8 @@ class AeroPadDesktopApp:
             return
         ver, url = self.pending_update
         self.update_btn.configure(text="DOWNLOADING...", state="disabled")
+        self.connect_upd_btn.configure(text="DOWNLOADING...", state="disabled")
+
         def _worker():
             updater.download_and_apply_update(
                 url,
@@ -536,11 +658,14 @@ class AeroPadDesktopApp:
 
     def _on_update_error(self, ver, err):
         self.update_btn.configure(text=f"⬇ UPDATE TO v{ver}", state="normal")
+        self.connect_upd_btn.configure(text=f"⬇ INSTALL UPDATE v{ver}", state="normal")
         messagebox.showerror("Update Failed", f"Could not install v{ver}:\n{err}", parent=self.root)
 
     def log(self, msg):
+        clean = msg.rstrip()
+        self.last_log_var.set(clean[:100])
         self.log_text.configure(state="normal")
-        self.log_text.insert("end", msg.rstrip() + "\n")
+        self.log_text.insert("end", clean + "\n")
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
@@ -550,7 +675,7 @@ class AeroPadDesktopApp:
         qr = qrcode.QRCode(box_size=3, border=1)
         qr.add_data(f"aeropad://{ip}")
         qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white").resize((76, 76))
+        img = qr.make_image(fill_color="black", back_color="white").resize((62, 62))
         self.qr_photo = ImageTk.PhotoImage(img)
         self.qr_label.configure(image=self.qr_photo)
 
@@ -662,17 +787,12 @@ class AeroPadDesktopApp:
             self.current_file = fpath
             self.profile = prof
             self.sync_controls_to_ui()
-        self.log(f"Synced from phone library: {prof.get('name')}")
+        self.log(f"Synced from phone: {prof.get('name')}")
 
     def on_sens_change(self, _val):
         if self.sens_after_id:
             self.root.after_cancel(self.sens_after_id)
         self.sens_after_id = self.root.after(140, lambda: self.update_hardware_from_ui(push_pc=True))
-
-    def on_profile_selected(self, _event):
-        fpath = self.profiles_map.get(self.profile_cb.get())
-        if fpath:
-            self.load_profile_file(fpath)
 
     def save_current_profile(self):
         if not self.current_file:
@@ -699,7 +819,7 @@ class AeroPadDesktopApp:
         with open(fpath, "w", encoding="utf-8") as f:
             json.dump(self.profile, f, indent=2)
         self.reload_profile_list(select_name=clean_name)
-        self.log(f"Created & saved new profile: {clean_name}")
+        self.log(f"Created new profile: {clean_name}")
 
     def delete_current_profile(self):
         if len(self.profiles_map) <= 1:
@@ -722,12 +842,13 @@ class AeroPadDesktopApp:
             try:
                 with socket.create_connection(("127.0.0.1", PC_SYNC_PORT), timeout=1.0) as s:
                     s.sendall(payload)
-                self.root.after(0, self.log, f"Applied '{self.profile['name']}' — Phone & PC synced!")
+                self.root.after(0, self.log, f"Synced '{self.profile['name']}' to Phone & PC!")
             except Exception:
                 self.root.after(0, self.log, f"Saved '{self.profile['name']}' (start receiver to apply live).")
         threading.Thread(target=_send, daemon=True).start()
 
     def sync_controls_to_ui(self):
+        self.active_prof_badge.set(f"Active: {self.profile.get('name', '')}")
         ls = self.profile.get("left_stick", {})
         rs = self.profile.get("right_stick", {})
         m = self.profile.get("motion", default_motion())
@@ -784,20 +905,17 @@ class AeroPadDesktopApp:
         pad = 4
         c.create_oval(x1 + pad, y1 + pad, x1 + diam - pad, y1 + diam - pad, outline="#1E293B", width=3)
         c.create_arc(x1 + pad, y1 + pad, x1 + diam - pad, y1 + diam - pad, start=45, extent=90, style="arc", outline=ACCENT_AMBER if is_sel else ACCENT_CYAN, width=3.5)
-
         c.create_oval(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, outline="#1E293B", width=13)
         c.create_oval(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, outline=ACCENT_AMBER if is_sel else ACCENT_CYAN, width=2)
         c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=150, extent=60, style="arc", outline="#334155", width=16)
         c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=-30, extent=60, style="arc", outline="#334155", width=16)
-
         c.create_line(cx, cy - rim_r - 6, cx, cy - rim_r + 7, fill="#EF4444", width=6, capstyle="round")
         c.create_line(cx - rim_r + 7, cy, cx + rim_r - 7, cy, fill="#64748B", width=7, capstyle="round")
         c.create_line(cx, cy, cx, cy + rim_r - 7, fill="#64748B", width=7, capstyle="round")
-
         hub_r = max(16.0, diam * 0.18)
         c.create_oval(cx - hub_r, cy - hub_r, cx + hub_r, cy + hub_r, fill="#090D16", outline=ACCENT_AMBER, width=2)
         c.create_text(cx, cy - 3, text=f"{m.get('sensitivity', 1.0):.1f}x", fill="white", font=("Segoe UI", 8, "bold"))
-        c.create_text(cx, cy + 8, text="360°", fill=ACCENT_AMBER, font=("Segoe UI", 6, "bold"))
+        c.create_text(cx, cy + 8, text="L/R", fill=ACCENT_AMBER, font=("Segoe UI", 6, "bold"))
 
     def redraw_canvas(self):
         c = self.canvas
@@ -807,11 +925,11 @@ class AeroPadDesktopApp:
 
         step = 48
         for gx in range(step, w, step):
-            c.create_line(gx, 0, gx, h, fill="#0A1222")
+            c.create_line(gx, 0, gx, h, fill="#0A1324")
         for gy in range(step, h, step):
-            c.create_line(0, gy, w, gy, fill="#0A1222")
+            c.create_line(0, gy, w, gy, fill="#0A1324")
 
-        c.create_text(w / 2, h / 2 - 12, text="AEROPAD", fill="#131C31", font=("Segoe UI", 28, "bold"))
+        c.create_text(w / 2, h / 2 - 12, text="AEROPAD", fill="#131D33", font=("Segoe UI", 28, "bold"))
         c.create_text(w / 2, h / 2 + 16, text=self.profile.get("name", "").upper(), fill="#334155", font=("Segoe UI", 9, "bold"))
 
         self._draw_steering_wheel(c, w, h)
@@ -825,17 +943,16 @@ class AeroPadDesktopApp:
             y1 = st.get("y", 0.65) * h
             cx, cy = x1 + diam / 2, y1 + diam / 2
             is_sel = self.selected == ("stick", key_name)
-            ring_col = ACCENT_AMBER if is_sel else "#334155"
-            c.create_oval(x1, y1, x1 + diam, y1 + diam, fill="#080D18", outline=ring_col, width=2.5 if is_sel else 2.0)
+            c.create_oval(x1, y1, x1 + diam, y1 + diam, fill="#080D18", outline=ACCENT_AMBER if is_sel else _blend_dark(accent, 0.55), width=2.5 if is_sel else 2.0)
             kr = diam * 0.30
-            c.create_oval(cx - kr, cy - kr, cx + kr, cy + kr, fill="#111827", outline=accent, width=2.0)
+            c.create_oval(cx - kr, cy - kr, cx + kr, cy + kr, fill="#111827", outline=accent, width=2.2)
             for ring in (1, 2):
                 rr = kr * (ring / 3.0)
                 dots = ring * 6
                 for i in range(dots):
                     ang = 2 * math.pi * i / dots
                     dx, dy = math.cos(ang) * rr, math.sin(ang) * rr
-                    c.create_oval(cx + dx - 1, cy + dy - 1, cx + dx + 1, cy + dy + 1, fill="#64748B", outline="")
+                    c.create_oval(cx + dx - 1, cy + dy - 1, cx + dx + 1, cy + dy + 1, fill=accent, outline="")
             c.create_text(cx, y1 + diam - 11, text=f"{tag}:{st.get('mode', '').upper()}", fill=accent, font=("Segoe UI", 8, "bold"))
 
         for btn in self.profile.get("controls", []):
@@ -844,24 +961,24 @@ class AeroPadDesktopApp:
             x2, y2 = x1 + bw, y1 + bh
             is_sel = self.selected == ("btn", btn["id"])
             sym_text, sym_color = _symbol_and_color(btn.get("id", ""), btn.get("label", ""), btn.get("color", 0xFF9CA3AF))
+            fill_col = _blend_dark(sym_color, 0.26)
             outline = ACCENT_AMBER if is_sel else sym_color
-            lw = 2.6 if is_sel else 1.4
+            lw = 2.6 if is_sel else 1.7
             shape = btn.get("shape", "rect")
 
-            # Outer subtle halo + inner glossy OLED keycap
             if shape == "circle":
-                c.create_oval(x1 - 2, y1 - 2, x2 + 2, y2 + 2, fill="", outline="#17223B", width=3)
-                c.create_oval(x1, y1, x2, y2, fill="#0D1526", outline=outline, width=lw)
+                c.create_oval(x1 - 2, y1 - 2, x2 + 2, y2 + 2, fill="", outline=_blend_dark(sym_color, 0.35), width=2)
+                c.create_oval(x1, y1, x2, y2, fill=fill_col, outline=outline, width=lw)
             elif shape == "pill":
-                draw_rounded_rect(c, x1 - 2, y1 - 2, x2 + 2, y2 + 2, r=min(bw, bh) / 2, fill="", outline="#17223B", width=3)
-                draw_rounded_rect(c, x1, y1, x2, y2, r=min(bw, bh) / 2, fill="#0D1526", outline=outline, width=lw)
+                draw_rounded_rect(c, x1 - 2, y1 - 2, x2 + 2, y2 + 2, r=min(bw, bh) / 2, fill="", outline=_blend_dark(sym_color, 0.35), width=2)
+                draw_rounded_rect(c, x1, y1, x2, y2, r=min(bw, bh) / 2, fill=fill_col, outline=outline, width=lw)
             else:
-                draw_rounded_rect(c, x1 - 2, y1 - 2, x2 + 2, y2 + 2, r=12, fill="", outline="#17223B", width=3)
-                draw_rounded_rect(c, x1, y1, x2, y2, r=10, fill="#0D1526", outline=outline, width=lw)
+                draw_rounded_rect(c, x1 - 2, y1 - 2, x2 + 2, y2 + 2, r=12, fill="", outline=_blend_dark(sym_color, 0.35), width=2)
+                draw_rounded_rect(c, x1, y1, x2, y2, r=10, fill=fill_col, outline=outline, width=lw)
 
             cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-            c.create_text(cx, cy - 6, text=sym_text, fill=sym_color, font=("Segoe UI", 12, "bold"))
-            c.create_text(cx, cy + 11, text=short_combo_label(btn.get("key", ""))[:10], fill=ACCENT_AMBER if is_sel else "#64748B", font=("Consolas", 7, "bold"))
+            c.create_text(cx, cy - 7, text=sym_text, fill=sym_color, font=("Segoe UI", 12, "bold"))
+            c.create_text(cx, cy + 11, text=short_combo_label(btn.get("key", ""))[:10], fill=ACCENT_AMBER if is_sel else "#E2E8F0", font=("Consolas", 8, "bold"))
 
     def on_canvas_down(self, event):
         w = max(self.canvas.winfo_width(), 1)
@@ -950,18 +1067,27 @@ class AeroPadDesktopApp:
 
     def edit_selected_popup(self):
         if not self.selected or self.selected[0] != "btn":
-            messagebox.showinfo("Select a Key", "Click any button on the controller canvas to edit its keys.", parent=self.root)
+            messagebox.showinfo("Select a Key", "Click any button on the canvas to bind keys and pick a color.", parent=self.root)
             return
         bid = self.selected[1]
         btn = next((b for b in self.profile.get("controls", []) if b["id"] == bid), None)
         if btn:
             self.open_key_capture_popup(btn)
 
+    def delete_selected_key(self):
+        if not self.selected or self.selected[0] != "btn":
+            return
+        bid = self.selected[1]
+        self.profile["controls"] = [c for c in self.profile.get("controls", []) if c["id"] != bid]
+        self.selected = None
+        self.apply_to_phone_and_pc()
+        self.redraw_canvas()
+
     def open_key_capture_popup(self, btn):
         pop = tk.Toplevel(self.root)
         pop.title(f"Bind Key — {btn.get('label', 'KEY')}")
-        pop.geometry("500x430")
-        pop.minsize(480, 410)
+        pop.geometry("500x460")
+        pop.minsize(480, 440)
         pop.configure(bg=BG_PANEL)
         pop.transient(self.root)
         pop.grab_set()
@@ -969,22 +1095,22 @@ class AeroPadDesktopApp:
         captured = [p for p in str(btn.get("key", "")).split("+") if p.strip()]
         append_mode = tk.BooleanVar(value=False)
         held_mods = set()
+        chosen_color = [int(btn.get("color", 0xFF38BDF8))]
 
-        # Pin bottom SAVE / CANCEL / DELETE bar FIRST so it can never be clipped
-        actions = tk.Frame(pop, bg=BG_CARD, padx=16, pady=12, highlightbackground="#1E293B", highlightthickness=1)
+        actions = tk.Frame(pop, bg=BG_HEADER, padx=16, pady=12, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
         actions.pack(side="bottom", fill="x")
 
         body = tk.Frame(pop, bg=BG_PANEL)
         body.pack(side="top", fill="both", expand=True)
 
-        tk.Label(body, text="PRESS ANY KEY OR COMBO ON YOUR KEYBOARD", bg=BG_PANEL, fg=ACCENT_CYAN, font=("Segoe UI", 9, "bold")).pack(pady=(14, 6))
+        tk.Label(body, text="PRESS ANY KEY OR COMBO ON YOUR KEYBOARD", bg=BG_PANEL, fg=ACCENT_CYAN, font=("Segoe UI", 9, "bold")).pack(pady=(12, 6))
 
-        capture_box = tk.Frame(body, bg="#040812", highlightbackground=ACCENT_CYAN, highlightthickness=2, padx=14, pady=16)
+        capture_box = tk.Frame(body, bg="#040812", highlightbackground=ACCENT_CYAN, highlightthickness=2, padx=14, pady=14)
         capture_box.pack(fill="x", padx=20)
         combo_var = tk.StringVar(value=" + ".join(short_combo_label(k) for k in captured) or "Waiting for keypress...")
         raw_var = tk.StringVar(value="+".join(captured))
         tk.Label(capture_box, textvariable=combo_var, bg="#040812", fg="white", font=("Segoe UI", 16, "bold")).pack()
-        tk.Label(capture_box, textvariable=raw_var, bg="#040812", fg=TEXT_MUTED, font=("Consolas", 8)).pack(pady=(4, 0))
+        tk.Label(capture_box, textvariable=raw_var, bg="#040812", fg=TEXT_SUB, font=("Consolas", 8)).pack(pady=(3, 0))
 
         def refresh_display():
             combo_var.set(" + ".join(short_combo_label(k) for k in captured) if captured else "Press any key...")
@@ -1025,30 +1151,46 @@ class AeroPadDesktopApp:
         m_row = tk.Frame(body, bg=BG_PANEL)
         m_row.pack(fill="x", padx=20, pady=(2, 10))
         for label_txt, mcode in (("L-Click", "MouseLeft"), ("M-Click", "MouseMiddle"), ("R-Click", "MouseRight")):
-            self._pill_btn(m_row, label_txt, lambda mc=mcode: add_code(mc), bg="#1E1B4B", border="#4F46E5", padx=10, pady=4).pack(side="left", padx=(0, 6))
-        self._pill_btn(m_row, "Clear", lambda: (captured.clear(), held_mods.clear(), refresh_display()), bg=BG_INPUT, padx=10, pady=4).pack(side="right")
+            self._btn(m_row, label_txt, lambda mc=mcode: add_code(mc), bg="#1E1B4B", border=ACCENT_INDIGO, padx=10, pady=4).pack(side="left", padx=(0, 6))
+        self._btn(m_row, "Clear", lambda: (captured.clear(), held_mods.clear(), refresh_display()), bg=BG_INPUT, padx=10, pady=4).pack(side="right")
 
-        meta = tk.Frame(body, bg=BG_CARD, padx=12, pady=10, highlightbackground="#1E293B", highlightthickness=1)
-        meta.pack(fill="x", padx=20, pady=(0, 8))
-        tk.Label(meta, text="Label:", bg=BG_CARD, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(side="left")
+        meta = tk.Frame(body, bg=BG_BAR, padx=12, pady=10, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        meta.pack(fill="x", padx=20, pady=(0, 10))
+        tk.Label(meta, text="Label:", bg=BG_BAR, fg=TEXT_SUB, font=("Segoe UI", 8, "bold")).pack(side="left")
         lbl_e = tk.Entry(meta, width=10, bg=BG_INPUT, fg="white", insertbackground=ACCENT_CYAN, relief="flat", font=("Segoe UI", 9, "bold"))
         lbl_e.insert(0, btn.get("label", ""))
         lbl_e.pack(side="left", padx=(6, 14), ipady=3)
 
-        tk.Label(meta, text="Shape:", bg=BG_CARD, fg=TEXT_MUTED, font=("Segoe UI", 8, "bold")).pack(side="left")
+        tk.Label(meta, text="Shape:", bg=BG_BAR, fg=TEXT_SUB, font=("Segoe UI", 8, "bold")).pack(side="left")
         shp_cb = ttk.Combobox(meta, values=SHAPES, width=8, state="readonly", style="Dark.TCombobox")
         shp_cb.set(btn.get("shape", "rect"))
         shp_cb.pack(side="left", padx=(6, 0))
 
+        sw_card = tk.Frame(body, bg=BG_BAR, padx=12, pady=8, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
+        sw_card.pack(fill="x", padx=20)
+        tk.Label(sw_card, text="Button Color:", bg=BG_BAR, fg=TEXT_SUB, font=("Segoe UI", 8, "bold")).pack(side="left", padx=(0, 8))
+        sw_btns = []
+
+        def select_swatch(val_int):
+            chosen_color[0] = val_int
+            for b_ref, c_int in sw_btns:
+                b_ref.configure(highlightthickness=2 if c_int == val_int else 0)
+
+        for _name, c_int, c_hex in COLOR_SWATCHES:
+            sb = tk.Button(
+                sw_card, bg=c_hex, activebackground=c_hex, width=2, height=1,
+                relief="flat", bd=0, highlightbackground="white",
+                highlightthickness=2 if chosen_color[0] == c_int else 0,
+                cursor="hand2", command=lambda ci=c_int: select_swatch(ci)
+            )
+            sb.pack(side="left", padx=3)
+            sw_btns.append((sb, c_int))
+
         def _dispatch_key(ev):
-            if ev.widget is lbl_e:
-                return None
-            return on_key_press(ev)
+            return None if ev.widget is lbl_e else on_key_press(ev)
 
         def _dispatch_release(ev):
-            if ev.widget is lbl_e:
-                return None
-            return on_key_release(ev)
+            return None if ev.widget is lbl_e else on_key_release(ev)
 
         pop.bind("<KeyPress>", _dispatch_key)
         pop.bind("<KeyRelease>", _dispatch_release)
@@ -1069,13 +1211,14 @@ class AeroPadDesktopApp:
             elif captured:
                 btn["label"] = short_combo_label(btn["key"])[:7]
             btn["shape"] = shp_cb.get() or btn.get("shape", "rect")
+            btn["color"] = chosen_color[0]
             self.apply_to_phone_and_pc()
             self.redraw_canvas()
             pop.destroy()
 
-        self._pill_btn(actions, "DELETE KEY", do_delete, bg="#991B1B", border="#EF4444", padx=12, pady=6).pack(side="left")
-        self._pill_btn(actions, "SAVE & SYNC", do_save, bg="#16A34A", border="#4ADE80", padx=20, pady=6).pack(side="right")
-        self._pill_btn(actions, "Cancel", pop.destroy, bg=BG_INPUT, padx=12, pady=6).pack(side="right", padx=(0, 8))
+        self._btn(actions, "DELETE KEY", do_delete, bg="#991B1B", border=ACCENT_RED, padx=12, pady=6).pack(side="left")
+        self._btn(actions, "SAVE & SYNC", do_save, bg="#16A34A", fg="white", border="#4ADE80", padx=20, pady=6).pack(side="right")
+        self._btn(actions, "Cancel", pop.destroy, bg=BG_INPUT, padx=12, pady=6).pack(side="right", padx=(0, 8))
 
         pop.focus_force()
 
@@ -1199,7 +1342,7 @@ class AeroPadDesktopApp:
     def on_receiver_exit(self):
         self.toggle_btn.configure(text="▶ START RECEIVER", bg="#16A34A", highlightbackground="#4ADE80")
         self.status_var.set("○ Receiver offline")
-        self.status_lbl.configure(fg=TEXT_MUTED)
+        self.status_lbl.configure(fg=TEXT_SUB)
 
     def on_close(self):
         self.server_running = False
@@ -1209,6 +1352,7 @@ class AeroPadDesktopApp:
 
 
 if __name__ == "__main__":
+    enable_windows_dpi_awareness()
     root = tk.Tk()
     app = AeroPadDesktopApp(root)
     root.mainloop()

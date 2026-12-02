@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,10 +46,8 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -138,6 +138,40 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val KEYCAP_PALETTE = listOf(
+    0xFF38BDF8L, // Cyan
+    0xFF22C55EL, // Emerald
+    0xFFF59E0BL, // Amber
+    0xFFFB7185L, // Rose
+    0xFFA855F7L, // Purple
+    0xFF60A5FAL, // Blue
+    0xFF2DD4BFL, // Teal
+    0xFFCBD5E1L  // Silver
+)
+
+fun resolveVibrantAccent(btn: ControlButton): Color {
+    val cid = btn.id.trim().lowercase()
+    val lbl = btn.label.trim().uppercase()
+    val raw = btn.colorHex
+    val isNeutral = raw == 0xFF9CA3AFL || raw == 0xFFD1D5DBL || raw == 0L
+    if (!isNeutral) return Color(raw)
+
+    return when {
+        cid in setOf("tri", "triangle") || lbl in setOf("△", "TRI") -> Color(0xFF4ADE80)
+        cid in setOf("sqr", "square") || lbl in setOf("□", "SQR") -> Color(0xFFF472B6)
+        cid in setOf("cir", "circle") || lbl in setOf("○", "CIR") -> Color(0xFFFB7185)
+        cid in setOf("crs", "cross") || lbl in setOf("✕", "X") -> Color(0xFF60A5FA)
+        cid in setOf("gas", "medkit") || lbl in setOf("GAS", "MED") -> Color(0xFF22C55E)
+        cid in setOf("brake", "fire", "l_fire", "r_fire") || lbl in setOf("BRK", "BRAKE", "FIRE") -> Color(0xFFEF4444)
+        cid in setOf("hbrake", "nade") || lbl in setOf("DRIFT", "NADE") -> Color(0xFFF59E0B)
+        cid in setOf("nitro", "scope", "ads", "reload", "gloo", "cam") || lbl in setOf("NITRO", "AIM", "SCOPE", "RELOAD", "GLOO", "CAM") -> Color(0xFF38BDF8)
+        cid in setOf("l1", "r1", "gear_dn", "gear_up") -> Color(0xFF818CF8)
+        cid in setOf("up", "down", "left", "right") -> Color(0xFF38BDF8)
+        cid in setOf("start", "select", "play", "pause") -> Color(0xFFA78BFA)
+        else -> Color(0xFF38BDF8)
+    }
+}
+
 fun formatKeyShort(code: String): String = when (code) {
     "ShiftLeft" -> "SHIFT"
     "CtrlLeft" -> "CTRL"
@@ -172,6 +206,11 @@ fun nextButtonShape(current: String): String = when (current) {
     else -> "circle"
 }
 
+fun nextKeyColor(currentHex: Long): Long {
+    val idx = KEYCAP_PALETTE.indexOf(currentHex)
+    return KEYCAP_PALETTE[(idx + 1) % KEYCAP_PALETTE.size]
+}
+
 @Composable
 fun AeroPadApp(
     autoRotate: Boolean,
@@ -200,7 +239,9 @@ fun AeroPadApp(
     var connecting by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var connError by remember { mutableStateOf<String?>(null) }
+
     var showMenu by remember { mutableStateOf(true) }
+    var activeTab by remember { mutableStateOf("CONNECT") } // CONNECT | PROFILES | SETTINGS | LAYOUT
     var editMode by remember { mutableStateOf(false) }
     var editBarBottom by remember { mutableStateOf(false) }
     var selectedItemId by remember { mutableStateOf<String?>(null) }
@@ -269,6 +310,7 @@ fun AeroPadApp(
                 onStartStreaming(cleanIp)
                 connected = true
                 showMenu = false
+                editMode = false
             } else {
                 connected = false
                 connError = "PC OFFLINE OR RECEIVER STOPPED"
@@ -303,7 +345,7 @@ fun AeroPadApp(
             }
     }
 
-    // Two-way full profile library merge on port 55128 (never interrupts gameplay or overwrites newer mobile edits)
+    // Two-way full profile library merge on port 55128
     LaunchedEffect(connected, ipText) {
         if (connected) {
             while (connected) {
@@ -334,7 +376,6 @@ fun AeroPadApp(
                                                     merged.add(pcProf)
                                                 }
                                             }
-                                            // Keep & push any profiles created offline on mobile
                                             for (extra in localMap.values) {
                                                 merged.add(extra)
                                                 if (extra.updatedAt > 0L) {
@@ -358,7 +399,6 @@ fun AeroPadApp(
         }
     }
 
-    // Live PC profile push sync (locked session — manual disconnect only)
     DisposableEffect(connected, ipText) {
         if (connected) {
             ProfileSync.startPollingPc(
@@ -393,11 +433,11 @@ fun AeroPadApp(
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Color(0xFF0E1729), Color(0xFF060911), Color(0xFF020408))
+                    colors = listOf(Color(0xFF0E172B), Color(0xFF060912), Color(0xFF020408))
                 )
             )
     ) {
-        // Subtle precision telemetry background grid
+        // Subtle precision grid
         Canvas(modifier = Modifier.fillMaxSize()) {
             val step = 48.dp.toPx()
             val lineColor = Color.White.copy(alpha = 0.028f)
@@ -413,14 +453,14 @@ fun AeroPadApp(
             }
         }
 
-        // Subtle center brand & telemetry watermark
+        // Subtle center brand watermark
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "AEROPAD",
-                color = Color.White.copy(alpha = 0.12f),
+                color = Color.White.copy(alpha = 0.11f),
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 6.sp
@@ -433,7 +473,7 @@ fun AeroPadApp(
                     else -> "○ READY · TAP MENU TO CONNECT"
                 },
                 color = when {
-                    connected -> Color(0xFF22C55E).copy(alpha = 0.75f)
+                    connected -> Color(0xFF22C55E).copy(alpha = 0.8f)
                     connecting -> Color(0xFFF59E0B)
                     connError != null -> Color(0xFFEF4444)
                     else -> Color(0xFF64748B)
@@ -528,33 +568,36 @@ fun AeroPadApp(
             }
         }
 
-        // Compact floating pill HUD when menu is hidden
+        // Compact floating pill HUD during gameplay
         if (!showMenu && !editMode) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xCC0B1120))
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xD909101E))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier.clickable { showMenu = true },
+                    modifier = Modifier.clickable {
+                        showSensPanel = false
+                        showMenu = true
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(if (connected) Color(0xFF22C55E) else Color(0xFF64748B))
                     )
                     Text(
                         text = "MENU",
-                        color = Color(0xFFE2E8F0),
+                        color = Color(0xFFF1F5F9),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.sp
@@ -566,47 +609,37 @@ fun AeroPadApp(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x33F59E0B))
-                            .border(1.dp, Color(0x88F59E0B), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0x99F59E0B), RoundedCornerShape(12.dp))
                             .clickable { onRecenter() }
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Text(
-                            text = "⌖ CENTER",
-                            color = Color(0xFFFBBF24),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("⌖ CENTER", color = Color(0xFFFBBF24), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x3338BDF8))
-                            .border(1.dp, Color(0x8838BDF8), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0x9938BDF8), RoundedCornerShape(12.dp))
                             .clickable { showSensPanel = !showSensPanel }
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        Text(
-                            text = "${"%.1f".format(activeProfile.motion.sensitivity)}x",
-                            color = Color(0xFF38BDF8),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("${"%.1f".format(activeProfile.motion.sensitivity)}x", color = Color(0xFF38BDF8), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Quick floating sensitivity slider overlay during gameplay
+        // Quick floating sensitivity slider overlay during racing gameplay
         if (showSensPanel && !showMenu && !editMode && activeProfile.motion.enabled) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 42.dp)
-                    .width(260.dp)
+                    .padding(top = 44.dp)
+                    .width(270.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xEB0B1120))
+                    .background(Color(0xF009101E))
                     .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -628,374 +661,471 @@ fun AeroPadApp(
             }
         }
 
-        // Command Center & Dockable Edit Toolbar
+        // Clean Categorized Tabbed Command Drawer (Never Congested)
         if (showMenu || editMode) {
             Column(
                 modifier = Modifier
                     .align(if (editMode && editBarBottom) Alignment.BottomCenter else Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(Color(0xEB070B14))
+                    .background(Color(0xF2060B15))
                     .border(1.dp, Color(0xFF1E293B))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Row 1: Connection, IP, Scan, QR, Update Status, Hide
+                // Top Row: Clean Category Tabs + Active Profile Badge + Play/Hide
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         modifier = Modifier
-                            .width(150.dp)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0F172A))
-                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BasicTextField(
-                            value = ipText,
-                            onValueChange = { ipText = it },
-                            singleLine = true,
-                            enabled = !connected,
-                            textStyle = TextStyle(
-                                color = if (connected) Color(0xFF94A3B8) else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            cursorBrush = SolidColor(Color(0xFF38BDF8)),
-                            modifier = Modifier.fillMaxWidth()
+                        val tabs = listOf(
+                            Triple("CONNECT", "CONNECT", if (connected) Color(0xFF22C55E) else Color(0xFF38BDF8)),
+                            Triple("PROFILES", "PROFILES", Color(0xFF0EA5E9)),
+                            Triple("SETTINGS", "SETTINGS", Color(0xFFA855F7)),
+                            Triple("LAYOUT", "EDIT LAYOUT", Color(0xFFF59E0B))
                         )
+                        tabs.forEach { (id, label, accent) ->
+                            val isSelected = activeTab == id
+                            HudChipButton(
+                                text = label,
+                                bg = if (isSelected) accent.copy(alpha = 0.25f) else Color(0xFF0F172A),
+                                border = if (isSelected) accent else Color(0xFF1E293B),
+                                textColor = if (isSelected) Color.White else Color(0xFF94A3B8),
+                                onClick = {
+                                    activeTab = id
+                                    val nowEdit = (id == "LAYOUT")
+                                    if (editMode && !nowEdit) {
+                                        editBarBottom = false
+                                        selectedItemId = null
+                                        if (connected) onSyncProfile(ipText.trim(), latestProfile)
+                                    }
+                                    editMode = nowEdit
+                                }
+                            )
+                        }
                     }
 
-                    HudChipButton(
-                        text = if (scanning) "SCAN..." else "SCAN",
-                        bg = Color(0xFF1E293B),
-                        border = Color(0xFF334155),
-                        enabled = !connected && !scanning,
-                        onClick = { runScan() }
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        if (editMode) {
+                            HudChipButton(
+                                text = "DONE",
+                                bg = Color(0xFF16A34A),
+                                border = Color(0xFF4ADE80),
+                                onClick = {
+                                    editMode = false
+                                    editBarBottom = false
+                                    selectedItemId = null
+                                    activeTab = "CONNECT"
+                                    if (connected) onSyncProfile(ipText.trim(), latestProfile)
+                                }
+                            )
+                        } else {
+                            HudChipButton(
+                                text = "▶ PLAY",
+                                bg = Color(0xFF1E293B),
+                                border = Color(0xFF38BDF8),
+                                textColor = Color(0xFF38BDF8),
+                                onClick = { showMenu = false }
+                            )
+                        }
+                    }
+                }
 
-                    HudChipButton(
-                        text = "QR",
-                        bg = Color(0xFF1E1B4B),
-                        border = Color(0xFF4F46E5),
-                        enabled = !connected,
-                        onClick = { scanQrAndConnect() }
-                    )
+                // Sub-Panel: Shows ONLY the choices for the selected category tab
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B1221))
+                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    when (activeTab) {
+                        "CONNECT" -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .width(154.dp)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF050912))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BasicTextField(
+                                        value = ipText,
+                                        onValueChange = { ipText = it },
+                                        singleLine = true,
+                                        enabled = !connected,
+                                        textStyle = TextStyle(
+                                            color = if (connected) Color(0xFF94A3B8) else Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        cursorBrush = SolidColor(Color(0xFF38BDF8)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
 
-                    HudChipButton(
-                        text = when {
-                            connected -> "DISCONNECT"
-                            connecting -> "CONNECTING..."
-                            else -> "CONNECT"
-                        },
-                        bg = if (connected) Color(0xFFDC2626) else Color(0xFF16A34A),
-                        border = if (connected) Color(0xFFF87171) else Color(0xFF4ADE80),
-                        enabled = !connecting,
-                        onClick = {
-                            if (connected) {
-                                ProfileSync.stopPollingPc()
-                                onDisconnect()
-                                connected = false
-                            } else {
-                                attemptConnect()
+                                HudChipButton(
+                                    text = if (scanning) "SCANNING..." else "AUTO SCAN",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF334155),
+                                    enabled = !connected && !scanning,
+                                    onClick = { runScan() }
+                                )
+
+                                HudChipButton(
+                                    text = "QR SCAN",
+                                    bg = Color(0xFF312E81),
+                                    border = Color(0xFF6366F1),
+                                    enabled = !connected,
+                                    onClick = { scanQrAndConnect() }
+                                )
+
+                                HudChipButton(
+                                    text = when {
+                                        connected -> "DISCONNECT"
+                                        connecting -> "CONNECTING..."
+                                        else -> "CONNECT"
+                                    },
+                                    bg = if (connected) Color(0xFFDC2626) else Color(0xFF16A34A),
+                                    border = if (connected) Color(0xFFF87171) else Color(0xFF4ADE80),
+                                    enabled = !connecting,
+                                    onClick = {
+                                        if (connected) {
+                                            ProfileSync.stopPollingPc()
+                                            onDisconnect()
+                                            connected = false
+                                        } else {
+                                            attemptConnect()
+                                        }
+                                    }
+                                )
+
+                                val rel = pendingUpdate
+                                if (rel != null) {
+                                    HudChipButton(
+                                        text = updateProgress?.let { "$it%" } ?: "⬇ UPD v${rel.version}",
+                                        bg = Color(0xFF15803D),
+                                        border = Color(0xFF4ADE80),
+                                        enabled = updateProgress == null,
+                                        onClick = {
+                                            if (updateProgress == null) {
+                                                updateProgress = 0
+                                                updateScope.launch {
+                                                    updateError = null
+                                                    AppUpdater.downloadAndInstall(
+                                                        context = context,
+                                                        apkUrl = rel.apkUrl,
+                                                        onProgress = { pct -> updateProgress = pct },
+                                                        onError = { err -> updateProgress = null; updateError = err }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    HudChipButton(
+                                        text = updateStatus,
+                                        bg = Color(0xFF0F172A),
+                                        border = Color(0xFF334155),
+                                        textColor = if (checkingUpdate) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                        enabled = !checkingUpdate,
+                                        onClick = { checkUpdatesNow(reopenDialog = true) }
+                                    )
+                                }
                             }
                         }
-                    )
 
-                    val rel = pendingUpdate
-                    if (rel != null) {
-                        HudChipButton(
-                            text = updateProgress?.let { "$it%" } ?: "UPD v${rel.version}",
-                            bg = Color(0xFF15803D),
-                            border = Color(0xFF4ADE80),
-                            enabled = updateProgress == null,
-                            onClick = {
-                                if (updateProgress == null) {
-                                    updateProgress = 0
-                                    updateScope.launch {
-                                        updateError = null
-                                        AppUpdater.downloadAndInstall(
-                                            context = context,
-                                            apkUrl = rel.apkUrl,
-                                            onProgress = { pct -> updateProgress = pct },
-                                            onError = { err -> updateProgress = null; updateError = err }
+                        "PROFILES" -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                profiles.forEachIndexed { idx, prof ->
+                                    val isActive = idx == activeIndex
+                                    HudChipButton(
+                                        text = if (isActive) "● ${prof.name}" else prof.name,
+                                        bg = if (isActive) Color(0xFF0284C7) else Color(0xFF111827),
+                                        border = if (isActive) Color(0xFF38BDF8) else Color(0xFF1F2937),
+                                        textColor = if (isActive) Color.White else Color(0xFF94A3B8),
+                                        onClick = {
+                                            activeIndex = idx
+                                            selectedItemId = null
+                                            if (connected) onSyncProfile(ipText.trim(), prof)
+                                        }
+                                    )
+                                }
+                                HudChipButton(
+                                    text = "+ NEW PROFILE",
+                                    bg = Color(0xFF1E3A8A),
+                                    border = Color(0xFF60A5FA),
+                                    onClick = {
+                                        newProfileName = ""
+                                        showNewProfileDialog = true
+                                    }
+                                )
+                            }
+                        }
+
+                        "SETTINGS" -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                HudChipButton(
+                                    text = if (activeProfile.motion.enabled) "TILT STEER: ON" else "TILT STEER: OFF",
+                                    bg = if (activeProfile.motion.enabled) Color(0xFF0369A1) else Color(0xFF1E293B),
+                                    border = if (activeProfile.motion.enabled) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    onClick = {
+                                        val m = activeProfile.motion
+                                        updateActiveProfile { it.copy(motion = m.copy(enabled = !m.enabled)) }
+                                    }
+                                )
+
+                                if (activeProfile.motion.enabled) {
+                                    HudChipButton(
+                                        text = "SENS -",
+                                        bg = Color(0xFF1E293B),
+                                        border = Color(0xFF475569),
+                                        onClick = {
+                                            val nextS = (((activeProfile.motion.sensitivity - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
+                                            updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = nextS)) }
+                                        }
+                                    )
+                                    HudChipButton(
+                                        text = "SENS ${"%.1f".format(activeProfile.motion.sensitivity)}x",
+                                        bg = Color(0xFF0F172A),
+                                        border = Color(0xFF38BDF8),
+                                        textColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = 1.0f)) }
+                                        }
+                                    )
+                                    HudChipButton(
+                                        text = "SENS +",
+                                        bg = Color(0xFF1E293B),
+                                        border = Color(0xFF475569),
+                                        onClick = {
+                                            val nextS = (((activeProfile.motion.sensitivity + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
+                                            updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = nextS)) }
+                                        }
+                                    )
+                                    HudChipButton(
+                                        text = if (activeProfile.motion.invert) "INVERT: ON" else "INVERT: OFF",
+                                        bg = if (activeProfile.motion.invert) Color(0xFF9A3412) else Color(0xFF1E293B),
+                                        border = if (activeProfile.motion.invert) Color(0xFFFB923C) else Color(0xFF334155),
+                                        onClick = {
+                                            val m = activeProfile.motion
+                                            updateActiveProfile { it.copy(motion = m.copy(invert = !m.invert)) }
+                                        }
+                                    )
+                                }
+
+                                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Color(0xFF334155)))
+
+                                HudChipButton(
+                                    text = "L-STICK: ${activeProfile.leftStick.mode.uppercase()}",
+                                    bg = if (activeProfile.leftStick.enabled) Color(0xFF0C4A6E) else Color(0xFF0F172A),
+                                    border = if (activeProfile.leftStick.enabled) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    onClick = {
+                                        val (en, mode) = nextStickMode(activeProfile.leftStick.mode)
+                                        updateActiveProfile { it.copy(leftStick = it.leftStick.copy(enabled = en, mode = mode)) }
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = "R-STICK: ${activeProfile.rightStick.mode.uppercase()}",
+                                    bg = if (activeProfile.rightStick.enabled) Color(0xFF4C1D95) else Color(0xFF0F172A),
+                                    border = if (activeProfile.rightStick.enabled) Color(0xFFA855F7) else Color(0xFF334155),
+                                    onClick = {
+                                        val (en, mode) = nextStickMode(activeProfile.rightStick.mode)
+                                        updateActiveProfile { it.copy(rightStick = it.rightStick.copy(enabled = en, mode = mode)) }
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = if (autoRotate) "ROTATE: AUTO" else "ROTATE: LOCK",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF475569),
+                                    onClick = onToggleRotate
+                                )
+                            }
+                        }
+
+                        else -> { // LAYOUT (Edit Mode)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                HudChipButton(
+                                    text = "↕ DOCK BAR",
+                                    bg = Color(0xFF334155),
+                                    border = Color(0xFF64748B),
+                                    onClick = { editBarBottom = !editBarBottom }
+                                )
+                                HudChipButton(
+                                    text = "+ ADD KEY",
+                                    bg = Color(0xFF0F766E),
+                                    border = Color(0xFF2DD4BF),
+                                    onClick = {
+                                        val used = activeProfile.controls.map { it.bitIndex }.toSet()
+                                        val nextBit = (0..31).firstOrNull { it !in used } ?: activeProfile.controls.size
+                                        val newBtn = ControlButton(
+                                            id = "btn_${System.currentTimeMillis() % 10000}",
+                                            bitIndex = nextBit,
+                                            label = "F",
+                                            key = "KeyF",
+                                            x = 0.45f,
+                                            y = 0.45f,
+                                            width = 0.085f,
+                                            height = 0.14f,
+                                            colorHex = 0xFF38BDF8,
+                                            shape = "circle"
+                                        )
+                                        updateActiveProfile { it.copy(controls = it.controls + newBtn) }
+                                        selectedItemId = newBtn.id
+                                    }
+                                )
+
+                                if (selectedItemId == "wheel") {
+                                    HudChipButton(
+                                        text = "WHEEL +",
+                                        bg = Color(0xFF1E293B),
+                                        border = Color(0xFF38BDF8),
+                                        onClick = {
+                                            updateActiveProfile { prof ->
+                                                val ns = (prof.motion.wheelSize + 0.02f).coerceIn(0.14f, 0.36f)
+                                                prof.copy(motion = prof.motion.copy(wheelSize = ns))
+                                            }
+                                        }
+                                    )
+                                    HudChipButton(
+                                        text = "WHEEL -",
+                                        bg = Color(0xFF1E293B),
+                                        border = Color(0xFF38BDF8),
+                                        onClick = {
+                                            updateActiveProfile { prof ->
+                                                val ns = (prof.motion.wheelSize - 0.02f).coerceIn(0.14f, 0.36f)
+                                                prof.copy(motion = prof.motion.copy(wheelSize = ns))
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    val selBtn = selectedItemId?.let { id -> activeProfile.controls.firstOrNull { it.id == id } }
+                                    if (selBtn != null) {
+                                        HudChipButton(
+                                            text = "COLOR",
+                                            bg = resolveVibrantAccent(selBtn).copy(alpha = 0.35f),
+                                            border = resolveVibrantAccent(selBtn),
+                                            onClick = {
+                                                val nextCol = nextKeyColor(selBtn.colorHex)
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(controls = prof.controls.map {
+                                                        if (it.id == selBtn.id) it.copy(colorHex = nextCol) else it
+                                                    })
+                                                }
+                                            }
+                                        )
+                                        HudChipButton(
+                                            text = "SHAPE: ${selBtn.shape.uppercase()}",
+                                            bg = Color(0xFF1E293B),
+                                            border = Color(0xFF38BDF8),
+                                            onClick = {
+                                                val nextShape = nextButtonShape(selBtn.shape)
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(controls = prof.controls.map {
+                                                        if (it.id == selBtn.id) it.copy(shape = nextShape) else it
+                                                    })
+                                                }
+                                            }
+                                        )
+                                        HudChipButton(
+                                            text = "SIZE +",
+                                            bg = Color(0xFF1E293B),
+                                            border = Color(0xFF64748B),
+                                            onClick = {
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(controls = prof.controls.map {
+                                                        if (it.id == selBtn.id) it.copy(
+                                                            width = (it.width + 0.015f).coerceIn(0.05f, 0.32f),
+                                                            height = (it.height + 0.02f).coerceIn(0.07f, 0.45f)
+                                                        ) else it
+                                                    })
+                                                }
+                                            }
+                                        )
+                                        HudChipButton(
+                                            text = "SIZE -",
+                                            bg = Color(0xFF1E293B),
+                                            border = Color(0xFF64748B),
+                                            onClick = {
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(controls = prof.controls.map {
+                                                        if (it.id == selBtn.id) it.copy(
+                                                            width = (it.width - 0.015f).coerceIn(0.05f, 0.32f),
+                                                            height = (it.height - 0.02f).coerceIn(0.07f, 0.45f)
+                                                        ) else it
+                                                    })
+                                                }
+                                            }
+                                        )
+                                        HudChipButton(
+                                            text = "DELETE",
+                                            bg = Color(0xFF991B1B),
+                                            border = Color(0xFFF87171),
+                                            onClick = {
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(controls = prof.controls.filterNot { it.id == selBtn.id })
+                                                }
+                                                selectedItemId = null
+                                            }
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Drag any key, stick, or wheel to move · Tap a key to edit bind & color",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
                             }
-                        )
-                    } else {
-                        HudChipButton(
-                            text = updateStatus,
-                            bg = Color(0xFF0F172A),
-                            border = Color(0xFF334155),
-                            textColor = if (checkingUpdate) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                            enabled = !checkingUpdate,
-                            onClick = { checkUpdatesNow(reopenDialog = true) }
-                        )
-                    }
-
-                    if (!editMode) {
-                        HudChipButton(
-                            text = "HIDE",
-                            bg = Color(0xFF1E293B),
-                            border = Color(0xFF475569),
-                            onClick = { showMenu = false }
-                        )
-                    }
-                }
-
-                // Row 2: Profile Cards + New/Edit + Wheel/Tilt Sensitivity + Sticks
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    profiles.forEachIndexed { idx, prof ->
-                        val isActive = idx == activeIndex
-                        HudChipButton(
-                            text = prof.name,
-                            bg = if (isActive) Color(0xFF0284C7) else Color(0xFF111827),
-                            border = if (isActive) Color(0xFF38BDF8) else Color(0xFF1F2937),
-                            textColor = if (isActive) Color.White else Color(0xFF94A3B8),
-                            onClick = {
-                                activeIndex = idx
-                                selectedItemId = null
-                                if (connected) onSyncProfile(ipText.trim(), prof)
-                            }
-                        )
-                    }
-
-                    HudChipButton(
-                        text = "+ PROF",
-                        bg = Color(0xFF1E3A8A),
-                        border = Color(0xFF60A5FA),
-                        onClick = {
-                            newProfileName = ""
-                            showNewProfileDialog = true
-                        }
-                    )
-
-                    Box(modifier = Modifier.width(1.dp).height(20.dp).background(Color(0xFF334155)))
-
-                    HudChipButton(
-                        text = if (editMode) "DONE" else "EDIT",
-                        bg = if (editMode) Color(0xFFD97706) else Color(0xFF1E293B),
-                        border = if (editMode) Color(0xFFFBBF24) else Color(0xFF334155),
-                        onClick = {
-                            editMode = !editMode
-                            if (!editMode) {
-                                editBarBottom = false
-                                selectedItemId = null
-                                if (connected) onSyncProfile(ipText.trim(), latestProfile)
-                            }
-                        }
-                    )
-
-                    if (editMode) {
-                        HudChipButton(
-                            text = "↕ BAR",
-                            bg = Color(0xFF334155),
-                            border = Color(0xFF64748B),
-                            onClick = { editBarBottom = !editBarBottom }
-                        )
-                        HudChipButton(
-                            text = "+ KEY",
-                            bg = Color(0xFF0F766E),
-                            border = Color(0xFF2DD4BF),
-                            onClick = {
-                                val used = activeProfile.controls.map { it.bitIndex }.toSet()
-                                val nextBit = (0..31).firstOrNull { it !in used } ?: activeProfile.controls.size
-                                val newBtn = ControlButton(
-                                    id = "btn_${System.currentTimeMillis() % 10000}",
-                                    bitIndex = nextBit,
-                                    label = "F",
-                                    key = "KeyF",
-                                    x = 0.45f,
-                                    y = 0.45f,
-                                    width = 0.085f,
-                                    height = 0.14f,
-                                    colorHex = 0xFF38BDF8,
-                                    shape = "circle"
-                                )
-                                updateActiveProfile { it.copy(controls = it.controls + newBtn) }
-                                selectedItemId = newBtn.id
-                            }
-                        )
-                        if (selectedItemId == "wheel") {
-                            HudChipButton(
-                                text = "WHEEL+",
-                                bg = Color(0xFF1E293B),
-                                border = Color(0xFF38BDF8),
-                                onClick = {
-                                    updateActiveProfile { prof ->
-                                        val ns = (prof.motion.wheelSize + 0.02f).coerceIn(0.14f, 0.36f)
-                                        prof.copy(motion = prof.motion.copy(wheelSize = ns))
-                                    }
-                                }
-                            )
-                            HudChipButton(
-                                text = "WHEEL-",
-                                bg = Color(0xFF1E293B),
-                                border = Color(0xFF38BDF8),
-                                onClick = {
-                                    updateActiveProfile { prof ->
-                                        val ns = (prof.motion.wheelSize - 0.02f).coerceIn(0.14f, 0.36f)
-                                        prof.copy(motion = prof.motion.copy(wheelSize = ns))
-                                    }
-                                }
-                            )
-                        } else {
-                            selectedItemId?.let { selId ->
-                                val selBtn = activeProfile.controls.firstOrNull { it.id == selId }
-                                if (selBtn != null) {
-                                    HudChipButton(
-                                        text = "SHAPE:${selBtn.shape.uppercase()}",
-                                        bg = Color(0xFF1E293B),
-                                        border = Color(0xFF38BDF8),
-                                        onClick = {
-                                            val nextShape = nextButtonShape(selBtn.shape)
-                                            updateActiveProfile { prof ->
-                                                prof.copy(controls = prof.controls.map {
-                                                    if (it.id == selId) it.copy(shape = nextShape) else it
-                                                })
-                                            }
-                                        }
-                                    )
-                                    HudChipButton(
-                                        text = "SIZE+",
-                                        bg = Color(0xFF1E293B),
-                                        border = Color(0xFF64748B),
-                                        onClick = {
-                                            updateActiveProfile { prof ->
-                                                prof.copy(controls = prof.controls.map {
-                                                    if (it.id == selId) it.copy(
-                                                        width = (it.width + 0.015f).coerceIn(0.05f, 0.32f),
-                                                        height = (it.height + 0.02f).coerceIn(0.07f, 0.45f)
-                                                    ) else it
-                                                })
-                                            }
-                                        }
-                                    )
-                                    HudChipButton(
-                                        text = "SIZE-",
-                                        bg = Color(0xFF1E293B),
-                                        border = Color(0xFF64748B),
-                                        onClick = {
-                                            updateActiveProfile { prof ->
-                                                prof.copy(controls = prof.controls.map {
-                                                    if (it.id == selId) it.copy(
-                                                        width = (it.width - 0.015f).coerceIn(0.05f, 0.32f),
-                                                        height = (it.height - 0.02f).coerceIn(0.07f, 0.45f)
-                                                    ) else it
-                                                })
-                                            }
-                                        }
-                                    )
-                                    HudChipButton(
-                                        text = "DEL",
-                                        bg = Color(0xFF991B1B),
-                                        border = Color(0xFFF87171),
-                                        onClick = {
-                                            updateActiveProfile { prof ->
-                                                prof.copy(controls = prof.controls.filterNot { it.id == selId })
-                                            }
-                                            selectedItemId = null
-                                        }
-                                    )
-                                }
-                            }
                         }
                     }
-
-                    HudChipButton(
-                        text = if (activeProfile.motion.enabled) "TILT:ON" else "TILT:OFF",
-                        bg = if (activeProfile.motion.enabled) Color(0xFF0369A1) else Color(0xFF1E293B),
-                        border = if (activeProfile.motion.enabled) Color(0xFF38BDF8) else Color(0xFF334155),
-                        onClick = {
-                            val m = activeProfile.motion
-                            updateActiveProfile { it.copy(motion = m.copy(enabled = !m.enabled)) }
-                        }
-                    )
-
-                    if (activeProfile.motion.enabled) {
-                        HudChipButton(
-                            text = "SENS-",
-                            bg = Color(0xFF1E293B),
-                            border = Color(0xFF475569),
-                            onClick = {
-                                val nextS = (((activeProfile.motion.sensitivity - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
-                                updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = nextS)) }
-                            }
-                        )
-                        HudChipButton(
-                            text = "${"%.1f".format(activeProfile.motion.sensitivity)}x",
-                            bg = Color(0xFF0F172A),
-                            border = Color(0xFF38BDF8),
-                            textColor = Color(0xFF38BDF8),
-                            onClick = {
-                                updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = 1.0f)) }
-                            }
-                        )
-                        HudChipButton(
-                            text = "SENS+",
-                            bg = Color(0xFF1E293B),
-                            border = Color(0xFF475569),
-                            onClick = {
-                                val nextS = (((activeProfile.motion.sensitivity + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
-                                updateActiveProfile { it.copy(motion = it.motion.copy(sensitivity = nextS)) }
-                            }
-                        )
-                        HudChipButton(
-                            text = if (activeProfile.motion.invert) "INV:ON" else "INV:OFF",
-                            bg = if (activeProfile.motion.invert) Color(0xFF7C2D12) else Color(0xFF1E293B),
-                            border = Color(0xFF475569),
-                            onClick = {
-                                val m = activeProfile.motion
-                                updateActiveProfile { it.copy(motion = m.copy(invert = !m.invert)) }
-                            }
-                        )
-                    }
-
-                    HudChipButton(
-                        text = "L:${activeProfile.leftStick.mode.uppercase()}",
-                        bg = if (activeProfile.leftStick.enabled) Color(0xFF1E293B) else Color(0xFF0F172A),
-                        border = Color(0xFF334155),
-                        onClick = {
-                            val (en, mode) = nextStickMode(activeProfile.leftStick.mode)
-                            updateActiveProfile { it.copy(leftStick = it.leftStick.copy(enabled = en, mode = mode)) }
-                        }
-                    )
-
-                    HudChipButton(
-                        text = "R:${activeProfile.rightStick.mode.uppercase()}",
-                        bg = if (activeProfile.rightStick.enabled) Color(0xFF1E293B) else Color(0xFF0F172A),
-                        border = Color(0xFF334155),
-                        onClick = {
-                            val (en, mode) = nextStickMode(activeProfile.rightStick.mode)
-                            updateActiveProfile { it.copy(rightStick = it.rightStick.copy(enabled = en, mode = mode)) }
-                        }
-                    )
-
-                    HudChipButton(
-                        text = if (autoRotate) "ROTATE:AUTO" else "ROTATE:LOCK",
-                        bg = Color(0xFF1E293B),
-                        border = Color(0xFF334155),
-                        onClick = onToggleRotate
-                    )
                 }
             }
         }
 
-        // Create New Profile Dialog (syncs directly to PC library)
+        // Create New Profile Dialog
         if (showNewProfileDialog) {
             AlertDialog(
                 onDismissRequest = { showNewProfileDialog = false },
@@ -1008,7 +1138,7 @@ fun AeroPadApp(
                         value = newProfileName,
                         onValueChange = { newProfileName = it },
                         singleLine = true,
-                        label = { Text("Profile Name (e.g. Forza Horizon)") },
+                        label = { Text("Profile Name (e.g. Asphalt Legends)") },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color(0xFF38BDF8),
                             unfocusedBorderColor = Color(0xFF334155),
@@ -1139,11 +1269,11 @@ fun HudChipButton(
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(if (enabled) bg else bg.copy(alpha = 0.6f))
-            .border(1.dp, if (enabled) border else border.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .border(1.dp, if (enabled) border else border.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1180,27 +1310,28 @@ fun PremiumControlKeycap(
     val pxY = (btn.y * areaH).roundToInt()
     val widthDp = maxWidthDp * btn.width
     val heightDp = maxHeightDp * btn.height
-    val accent = Color(btn.colorHex)
+    val accent = resolveVibrantAccent(btn)
 
     val shape = when (btn.shape) {
         "circle" -> CircleShape
         "pill" -> RoundedCornerShape(50)
-        else -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(14.dp)
     }
 
     val borderColor = when {
         selected -> Color(0xFF38BDF8)
         editMode -> Color(0xFFF59E0B)
-        pressed -> accent
-        else -> accent.copy(alpha = 0.45f)
+        pressed -> Color.White
+        else -> accent.copy(alpha = 0.85f)
     }
 
+    // Rich luminous colored gaming keycap fill
     val bgBrush = when {
         pressed -> Brush.verticalGradient(
-            listOf(accent.copy(alpha = 0.45f), accent.copy(alpha = 0.22f))
+            listOf(accent.copy(alpha = 0.75f), accent.copy(alpha = 0.42f))
         )
         else -> Brush.verticalGradient(
-            listOf(Color(0xD91A2234), Color(0xE60B101B))
+            listOf(accent.copy(alpha = 0.28f), Color(0xE60B1120))
         )
     }
 
@@ -1211,7 +1342,7 @@ fun PremiumControlKeycap(
             .clip(shape)
             .background(bgBrush)
             .border(
-                width = if (pressed || selected || editMode) 2.dp else 1.2.dp,
+                width = if (pressed || selected || editMode) 2.2.dp else 1.5.dp,
                 color = borderColor,
                 shape = shape
             )
@@ -1249,7 +1380,7 @@ fun PremiumControlKeycap(
             ControlIcon(
                 id = btn.id,
                 label = btn.label,
-                tint = if (pressed) Color.White else accent.copy(alpha = 0.95f)
+                tint = if (pressed) Color.White else accent
             )
             if (editMode) {
                 Text(
@@ -1346,14 +1477,14 @@ fun OledThumbstick(
                 color = when {
                     editMode -> Color(0xFFF59E0B)
                     active -> accentColor
-                    else -> Color(0xFF334155)
+                    else -> accentColor.copy(alpha = 0.45f)
                 },
                 radius = outerR,
                 center = center,
                 style = Stroke(width = if (active) 3.5f else 2.5f)
             )
 
-            val tickColor = Color.White.copy(alpha = 0.14f)
+            val tickColor = accentColor.copy(alpha = 0.28f)
             drawLine(tickColor, Offset(center.x, center.y - outerR + 6f), Offset(center.x, center.y - outerR + 14f), 2f)
             drawLine(tickColor, Offset(center.x, center.y + outerR - 6f), Offset(center.x, center.y + outerR - 14f), 2f)
             drawLine(tickColor, Offset(center.x - outerR + 6f, center.y), Offset(center.x - outerR + 14f, center.y), 2f)
@@ -1361,7 +1492,7 @@ fun OledThumbstick(
 
             drawCircle(color = Color(0xFF111827), radius = knobR, center = knobCenter)
             drawCircle(
-                color = if (active) accentColor else Color(0xFF94A3B8),
+                color = if (active) Color.White else accentColor,
                 radius = knobR,
                 center = knobCenter,
                 style = Stroke(width = 2.6f)
@@ -1374,14 +1505,14 @@ fun OledThumbstick(
                     val angle = (2.0 * Math.PI * i / dots)
                     val dx = (cos(angle) * r).toFloat()
                     val dy = (sin(angle) * r).toFloat()
-                    drawCircle(color = Color(0xFF64748B), radius = 1.5f, center = knobCenter + Offset(dx, dy))
+                    drawCircle(color = accentColor.copy(alpha = 0.55f), radius = 1.5f, center = knobCenter + Offset(dx, dy))
                 }
             }
         }
         if (label.isNotEmpty()) {
             Text(
                 text = label,
-                color = if (active) accentColor else Color(0xFF64748B),
+                color = if (active) Color.White else accentColor,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
@@ -1570,7 +1701,6 @@ fun OledSteeringWheel(
                             return@awaitEachGesture
                         }
 
-                        // Catch wheel seamlessly from its current angle (even mid-return)
                         returnJob?.cancel()
                         val startDeg = if (returning) returnAnim.value else 0f
                         returning = false
@@ -1606,7 +1736,6 @@ fun OledSteeringWheel(
                             }
                         }
 
-                        // Asphalt-style spring-back return animation to 0° upon releasing wheel
                         val releaseDeg = dragDeg
                         touching = false
                         returning = true
@@ -1646,7 +1775,6 @@ fun OledSteeringWheel(
                 center.y + x * sinA + y * cosA
             )
 
-            // Full 360-degree telemetry ring
             val arcPad = 5f
             drawArc(
                 color = Color(0xFF1E293B),
@@ -1673,7 +1801,6 @@ fun OledSteeringWheel(
                 )
             }
 
-            // Carbon racing rim + 9 & 3 o'clock ergonomic bolsters
             drawCircle(color = Color(0xFF1E293B), radius = rimR, center = center, style = Stroke(width = 18f))
             drawArc(
                 color = Color(0xFF334155),
