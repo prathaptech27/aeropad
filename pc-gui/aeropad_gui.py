@@ -604,13 +604,52 @@ class AeroPadDesktopApp:
         except Exception as e:
             messagebox.showerror("Load Error", f"Could not load profile:\n{e}")
 
+    def show_update_popup(self, ver, url):
+        if getattr(self, "_notified_ver", None) == ver:
+            return
+        self._notified_ver = ver
+        pop = tk.Toplevel(self.root)
+        pop.title(f"AeroPad Update Ready (v{ver})")
+        pop.geometry("430x210")
+        pop.resizable(False, False)
+        pop.configure(bg="#0A101E")
+        pop.transient(self.root)
+        pop.grab_set()
+
+        tk.Label(pop, text=f"AeroPad Update Available (v{ver})", bg="#0A101E", fg="#38BDF8", font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=20, pady=(18, 6))
+        tk.Label(
+            pop,
+            text=f"Current version: v{updater.APP_VERSION}  ->  Latest: v{ver}\nClick Update Now to download, install, and relaunch automatically.",
+            bg="#0A101E", fg="#CBD5E1", font=("Segoe UI", 9), justify="left"
+        ).pack(anchor="w", padx=20, pady=(0, 16))
+
+        bar = tk.Frame(pop, bg="#0A101E")
+        bar.pack(fill="x", padx=20, pady=(6, 16))
+
+        def do_update():
+            pop.destroy()
+            if self.proc and self.proc.poll() is None:
+                self.stop_receiver()
+            self.on_update_click()
+
+        tk.Button(
+            bar, text="Update Now", command=do_update,
+            bg="#16A34A", fg="white", activebackground="#15803D", activeforeground="white",
+            relief="flat", bd=0, padx=18, pady=7, font=("Segoe UI", 9, "bold"), cursor="hand2"
+        ).pack(side="right")
+        tk.Button(
+            bar, text="Later", command=pop.destroy,
+            bg="#1E293B", fg="#94A3B8", activebackground="#334155", activeforeground="white",
+            relief="flat", bd=0, padx=14, pady=7, font=("Segoe UI", 9, "bold"), cursor="hand2"
+        ).pack(side="right", padx=(0, 8))
+
     def _start_update_check(self, manual=False):
         def _run():
             res = updater.check_for_update()
             if res:
                 ver, url = res
                 self.pending_update = (ver, url)
-                self.root.after(0, lambda: self._show_update_button(ver, url))
+                self.root.after(0, lambda v=ver, u=url: (self._show_update_button(v, u), self.show_update_popup(v, u)))
             else:
                 self.pending_update = None
                 self.root.after(0, lambda: self._show_latest_button(manual))
