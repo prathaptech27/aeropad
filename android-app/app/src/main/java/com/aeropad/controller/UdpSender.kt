@@ -120,6 +120,18 @@ class UdpSender {
         }
     }
 
+    fun sendText(hostIp: String, text: String, pressEnter: Boolean, port: Int = 55123) {
+        Thread {
+            try {
+                val payload = ("TYPE:" + text + if (pressEnter) "\n" else "").toByteArray(Charsets.UTF_8)
+                val addr = InetAddress.getByName(hostIp)
+                val sock = activeSocket ?: DatagramSocket()
+                sock.send(DatagramPacket(payload, payload.size, addr, port))
+                if (activeSocket == null) sock.close()
+            } catch (_: Exception) {}
+        }.start()
+    }
+
     fun stop() {
         running.set(false)
         try { activeSocket?.close() } catch (_: Exception) {}

@@ -40,6 +40,37 @@ fn save_active_layout(json: &str) {
     }
 }
 
+fn char_to_logical(c: char) -> Option<(LogicalKey, bool)> {
+    match c {
+        'a'..='z' => LogicalKey::from_name(&format!("Key{}", c.to_ascii_uppercase())).map(|k| (k, false)),
+        'A'..='Z' => LogicalKey::from_name(&format!("Key{}", c)).map(|k| (k, true)),
+        '0'..='9' => LogicalKey::from_name(&format!("Digit{}", c)).map(|k| (k, false)),
+        ' ' => Some((LogicalKey::Space, false)),
+        '\n' | '\r' => Some((LogicalKey::Enter, false)),
+        '\t' => Some((LogicalKey::Tab, false)),
+        _ => None,
+    }
+}
+
+fn type_text_via_backend(backend: &mut Box<dyn backend::InputBackend>, text: &str) {
+    for ch in text.chars() {
+        if let Some((key, shift)) = char_to_logical(ch) {
+            if shift {
+                backend.send_key(LogicalKey::ShiftLeft, true);
+                thread::sleep(Duration::from_millis(8));
+            }
+            backend.send_key(key, true);
+            thread::sleep(Duration::from_millis(16));
+            backend.send_key(key, false);
+            if shift {
+                thread::sleep(Duration::from_millis(8));
+                backend.send_key(LogicalKey::ShiftLeft, false);
+            }
+            thread::sleep(Duration::from_millis(16));
+        }
+    }
+}
+
 fn insert_combo(combo: &str, desired: &mut HashSet<LogicalKey>) {
     for part in combo.split('+') {
         if let Some(key) = LogicalKey::from_name(part) {
@@ -168,7 +199,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log_line(&format!("AeroPad Receiver listening on {}", UDP_BIND_ADDR));
     log_line(&format!("Loaded profile: {}", initial_profile.name));
 
-    let mut buf = [0u8; 64];
+    let mut buf = [0u8; 256];
     let mut last_seq: u32 = 0;
     let mut last_packet_time = Instant::now();
     let mut last_ack_sent = Instant::now() - Duration::from_secs(1);
@@ -191,6 +222,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         loop {
             match socket.recv_from(&mut buf) {
+                Ok((len, _src_addr)) if len > 5 && &buf[..5] == b"TYPE:" => {
+                    if let Ok(text) = std::str::from_utf8(&buf[5..len]) {
+                        type_text_via_backend(&mut backend, text);
+                    }
+                }
                 Ok((len, src_addr)) if len >= PACKET_SIZE => {
                     if let Some(pkt) = ControllerPacket::from_bytes(&buf[..len]) {
                         if !connected || pkt.seq == 1 {

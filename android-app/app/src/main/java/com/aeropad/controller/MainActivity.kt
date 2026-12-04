@@ -1,6 +1,11 @@
 package com.aeropad.controller
 
 import android.content.pm.ActivityInfo
+import android.Manifest
+import android.bluetooth.BluetoothDevice
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -65,6 +70,7 @@ import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     private val udpSender = UdpSender()
+    private lateinit var btController: BluetoothHidController
     private lateinit var gyroController: GyroController
     private val gyroRollState = mutableStateOf(0f)
     @Volatile private var touchSteeringActive = false
@@ -73,6 +79,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        btController = BluetoothHidController(this)
         gyroController = GyroController(this) { rawRoll ->
             if (!touchSteeringActive) {
                 udpSender.gyroRoll = rawRoll
@@ -101,6 +108,11 @@ class MainActivity : ComponentActivity() {
                         udpSender.start(ip)
                     },
                     onRegisterConnectionLost = { cb -> udpSender.onConnectionLost = cb },
+                    btController = btController,
+                    onSendText = { ip, text, enter ->
+                        if (btController.isConnected) btController.typeText(text, enter)
+                        else udpSender.sendText(ip, text, enter)
+                    },
                     onDisconnect = {
                         udpSender.stop()
                         gyroController.stop()
@@ -138,6 +150,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         ProfileSync.stopPollingPc()
         udpSender.stop()
+        btController.disconnect()
         gyroController.stop()
     }
 }
@@ -224,6 +237,8 @@ fun AeroPadApp(
     onSteerSensitivityChanged: (Float) -> Unit,
     onStartStreaming: (String) -> Unit,
     onRegisterConnectionLost: ((() -> Unit)) -> Unit,
+    btController: BluetoothHidController,
+    onSendText: (String, String, Boolean) -> Unit,
     onDisconnect: () -> Unit,
     onSyncProfile: (String, GameProfile) -> Unit,
     onRecenter: () -> Unit,
@@ -246,6 +261,16 @@ fun AeroPadApp(
     var connError by remember { mutableStateOf<String?>(null) }
 
     var showMenu by remember { mutableStateOf(true) }
+    var connMode by remember { mutableStateOf("WIFI") }
+    var showBtPicker by remember { mutableStateOf(false) }
+    var btDevices by remember { mutableStateOf<List<BluetoothDevice>>(emptyList()) }
+    var showTypeDialog by remember { mutableStateOf(false) }
+    var typeInput by remember { mutableStateOf("") }
+    var typeAutoEnter by remember { mutableStateOf(true) }
+    val btPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        btDevices = btController.getPairedDevices()
+        showBtPicker = true
+    }
     var activeTab by remember { mutableStateOf("CONNECT") } // CONNECT | PROFILES | SETTINGS | LAYOUT
     var editMode by remember { mutableStateOf(false) }
     var editBarBottom by remember { mutableStateOf(false) }
@@ -441,6 +466,18 @@ fun AeroPadApp(
                 showMenu = true
             }
         }
+        btController.onStatusChanged = { ok, info ->
+            connecting = false
+            connected = ok
+            if (ok) {
+                connError = null
+                showMenu = false
+                editMode = false
+            } else {
+                connError = info ?: "BLUETOOTH DISCONNECTED"
+                showMenu = true
+            }
+        }
         runScan()
     }
 
@@ -528,7 +565,7 @@ fun AeroPadApp(
                                         if (dx != 0f || dy != 0f) {
                                             val vx = (dx / 6f).coerceIn(-1f, 1f)
                                             val vy = (dy / 6f).coerceIn(-1f, 1f)
-                                            onRightStick(vx, vy)
+                                            if (connMode == "BT" && btController.isConnected) btController.moveMouse((vx * 24f).roundToInt(), (vy * 24f).roundToInt()) else onRightStick(vx, vy)
                                             stopJob?.cancel()
                                             stopJob = lookScope.launch {
                                                 delay(25)
@@ -607,7 +644,10 @@ fun AeroPadApp(
                     maxHeightDp = maxHeight,
                     editMode = editMode,
                     selected = editMode && selectedItemId == btn.id,
-                    onPressChange = { pressed -> onButtonChange(btn.bitIndex, pressed) },
+                    onPressChange = { pressed ->
+                        if (connMode == "BT" && btController.isConnected) btController.setComboPressed(btn.key, pressed)
+                        else onButtonChange(btn.bitIndex, pressed)
+                    },
                     onDrag = { nx, ny ->
                         updateActiveProfile(pushToPc = false) { prof ->
                             prof.copy(controls = prof.controls.map {
@@ -657,6 +697,17 @@ fun AeroPadApp(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 1.sp
                     )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x3322C55E))
+                        .border(1.dp, Color(0x9922C55E), RoundedCornerShape(12.dp))
+                        .clickable { showTypeDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("⌨ TYPE", color = Color(0xFF4ADE80), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
 
                 if (activeProfile.motion.enabled) {
@@ -815,6 +866,44 @@ fun AeroPadApp(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
+                                HudChipButton(
+                                    text = if (connMode == "WIFI") "● WI-FI" else "WI-FI",
+                                    bg = if (connMode == "WIFI") Color(0xFF0284C7) else Color(0xFF1E293B),
+                                    border = if (connMode == "WIFI") Color(0xFF38BDF8) else Color(0xFF334155),
+                                    enabled = !connected,
+                                    onClick = { connMode = "WIFI"; connError = null }
+                                )
+                                HudChipButton(
+                                    text = if (connMode == "BT") "● BLUETOOTH" else "BLUETOOTH",
+                                    bg = if (connMode == "BT") Color(0xFF4F46E5) else Color(0xFF1E293B),
+                                    border = if (connMode == "BT") Color(0xFF818CF8) else Color(0xFF334155),
+                                    enabled = !connected,
+                                    onClick = { connMode = "BT"; connError = null }
+                                )
+                                if (connMode == "BT") {
+                                    HudChipButton(
+                                        text = if (connected) "DISCONNECT BT" else "PAIR / CONNECT PC",
+                                        bg = if (connected) Color(0xFFDC2626) else Color(0xFF16A34A),
+                                        border = if (connected) Color(0xFFF87171) else Color(0xFF4ADE80),
+                                        onClick = {
+                                            if (connected) {
+                                                btController.disconnect()
+                                                connected = false
+                                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                btPermLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
+                                            } else {
+                                                btDevices = btController.getPairedDevices()
+                                                showBtPicker = true
+                                            }
+                                        }
+                                    )
+                                }
+                                HudChipButton(
+                                    text = "⌨ TYPE",
+                                    bg = Color(0xFF14532D),
+                                    border = Color(0xFF4ADE80),
+                                    onClick = { showTypeDialog = true }
+                                )
                                 Row(
                                     modifier = Modifier
                                         .width(154.dp)
@@ -1178,6 +1267,100 @@ fun AeroPadApp(
                     }
                 }
             }
+        }
+
+        // Keyboard / Cheat Code Typing Popup
+        if (showTypeDialog) {
+            AlertDialog(
+                onDismissRequest = { showTypeDialog = false },
+                containerColor = Color(0xFF0F172A),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = { Text("Type Word or Cheat Code", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = typeInput,
+                            onValueChange = { typeInput = it },
+                            singleLine = true,
+                            label = { Text("Enter text or cheat code (e.g. HESOYAM)") },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFF38BDF8),
+                                unfocusedBorderColor = Color(0xFF334155),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { typeAutoEnter = !typeAutoEnter }
+                        ) {
+                            Checkbox(
+                                checked = typeAutoEnter,
+                                onCheckedChange = { typeAutoEnter = it },
+                                colors = CheckboxDefaults.colors(checkedColor = Color(0xFF22C55E))
+                            )
+                            Text("Press Enter after typing", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        onClick = {
+                            if (typeInput.isNotEmpty()) {
+                                onSendText(ipText.trim(), typeInput, typeAutoEnter)
+                                typeInput = ""
+                                showTypeDialog = false
+                            }
+                        }
+                    ) { Text("Send to PC") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showTypeDialog = false }) {
+                        Text("Close", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        // Bluetooth Paired PC Picker Dialog
+        if (showBtPicker) {
+            AlertDialog(
+                onDismissRequest = { showBtPicker = false },
+                containerColor = Color(0xFF0F172A),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = { Text("Select Paired PC (Bluetooth)", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (btDevices.isEmpty()) {
+                            Text("No paired devices found. Pair your phone with your PC in Android Bluetooth Settings first.", fontSize = 12.sp)
+                        } else {
+                            btDevices.forEach { dev ->
+                                @Suppress("MissingPermission")
+                                val dName = dev.name ?: dev.address
+                                HudChipButton(
+                                    text = dName,
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF6366F1),
+                                    onClick = {
+                                        showBtPicker = false
+                                        connecting = true
+                                        btController.connect(dev)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { showBtPicker = false }) {
+                        Text("Cancel", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
         }
 
         // Create New Profile Dialog
