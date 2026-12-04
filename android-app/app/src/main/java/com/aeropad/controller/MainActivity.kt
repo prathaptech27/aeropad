@@ -513,12 +513,12 @@ fun AeroPadApp(
                                         lastPos = change.position
                                         change.consume()
                                         if (dx != 0f || dy != 0f) {
-                                            val vx = (dx / 18f).coerceIn(-1f, 1f)
-                                            val vy = (dy / 18f).coerceIn(-1f, 1f)
+                                            val vx = (dx / 6f).coerceIn(-1f, 1f)
+                                            val vy = (dy / 6f).coerceIn(-1f, 1f)
                                             onRightStick(vx, vy)
                                             stopJob?.cancel()
                                             stopJob = lookScope.launch {
-                                                delay(35)
+                                                delay(25)
                                                 onRightStick(0f, 0f)
                                             }
                                         }
