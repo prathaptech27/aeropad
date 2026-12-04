@@ -17,9 +17,9 @@ import qrcode
 from PIL import ImageTk
 import updater
 
-HOME = os.path.expanduser("~")
-RECEIVER_BIN = os.path.join(HOME, "aeropad", "pc-receiver", "target", "release", "aeropad-receiver")
-PROFILES_DIR = os.path.join(HOME, "aeropad", "profiles")
+BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+RECEIVER_BIN = os.path.join(BASE_DIR, "aeropad-receiver.exe" if os.name == "nt" else "aeropad-receiver")
+PROFILES_DIR = os.path.join(BASE_DIR, "profiles")
 ACTIVE_LAYOUT_FILE = os.path.join(tempfile.gettempdir(), "aeropad_active_profile.json")
 PC_SYNC_PORT = 55124
 PULL_PORT = 55127

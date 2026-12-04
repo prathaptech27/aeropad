@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 const UDP_BIND_ADDR: &str = "0.0.0.0:55123";
 const TCP_SYNC_ADDR: &str = "0.0.0.0:55124";
 const DISCOVERY_ADDR: &str = "0.0.0.0:55125";
-const WATCHDOG_TIMEOUT: Duration = Duration::from_millis(650);
+const WATCHDOG_TIMEOUT: Duration = Duration::from_millis(1200);
 const TICK_INTERVAL: Duration = Duration::from_millis(8); // Steady 125 Hz
 
 fn log_line(msg: &str) {
@@ -241,7 +241,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             last_seq = pkt.seq;
                             last_packet_time = Instant::now();
                             last_pkt = Some(pkt);
-                            if last_ack_sent.elapsed() >= Duration::from_millis(200) {
+                            if last_ack_sent.elapsed() >= Duration::from_millis(150) {
                                 let _ = socket.send_to(b"AEROPAD_ACK", src_addr);
                                 last_ack_sent = Instant::now();
                             }

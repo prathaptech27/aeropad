@@ -1,7 +1,11 @@
 package com.aeropad.controller
 
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -12,10 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-class UdpSender {
+class UdpSender(private val context: Context? = null) {
     private val running = AtomicBoolean(false)
     private val buttonsMask = AtomicInteger(0)
     private val lastAckMs = AtomicLong(0L)
+    private val isLiveFlag = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile var lx: Short = 0
@@ -25,11 +30,16 @@ class UdpSender {
     @Volatile var lt: Byte = 0
     @Volatile var rt: Byte = 0
     @Volatile var gyroRoll: Short = 0
+
+    // Fires true when PC receiver is actively acknowledging, false if PC receiver stops/pauses
+    @Volatile var onLiveStateChanged: ((Boolean) -> Unit)? = null
     @Volatile var onConnectionLost: (() -> Unit)? = null
 
     private var sendThread: Thread? = null
     private var ackThread: Thread? = null
     @Volatile private var activeSocket: DatagramSocket? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     fun setButton(bitIndex: Int, pressed: Boolean) {
         if (bitIndex !in 0..31) return
@@ -41,12 +51,49 @@ class UdpSender {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
+        val ctx = context ?: return
+        try {
+            val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm?.createWifiLock(mode, "AeroPad:LowLatencyWifi")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val pm = ctx.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AeroPad:StreamingWake")?.apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L) // Up to 6h session; released on manual stop()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseLocks() {
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wifiLock = null
+        wakeLock = null
+    }
+
     fun start(hostIp: String, port: Int = 55123) {
         stop()
+        acquireLocks()
         running.set(true)
         lastAckMs.set(System.currentTimeMillis())
+        isLiveFlag.set(true)
 
-        val sock = DatagramSocket().apply { soTimeout = 400 }
+        val sock = DatagramSocket().apply {
+            soTimeout = 400
+            trafficClass = 0x10 // IPTOS_LOWDELAY
+        }
         activeSocket = sock
 
         // Background listener for PC receiver heartbeats
@@ -59,11 +106,14 @@ class UdpSender {
                     val msg = String(rpkt.data, 0, rpkt.length)
                     if (msg == "AEROPAD_ACK") {
                         lastAckMs.set(System.currentTimeMillis())
+                        if (isLiveFlag.compareAndSet(false, true)) {
+                            mainHandler.post { onLiveStateChanged?.invoke(true) }
+                        }
                     }
                 } catch (_: SocketTimeoutException) {
-                    // Normal timeout; loop checks running flag
                 } catch (_: Exception) {
-                    break
+                    if (!running.get()) break
+                    Thread.sleep(50)
                 }
             }
         }.apply {
@@ -71,19 +121,23 @@ class UdpSender {
             start()
         }
 
-        // 125 Hz input sender + 1.8s heartbeat watchdog
+        // 125 Hz input sender — never auto-disconnects on Wi-Fi hiccups; only stops on manual stop()
         sendThread = Thread {
-            try {
-                val address = InetAddress.getByName(hostIp)
-                val buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
-                var seq = 1
+            val buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+            var seq = 1
+            var address: InetAddress? = null
 
-                while (running.get() && !sock.isClosed) {
-                    if (System.currentTimeMillis() - lastAckMs.get() > 1800L) {
-                        running.set(false)
-                        try { sock.close() } catch (_: Exception) {}
-                        mainHandler.post { onConnectionLost?.invoke() }
-                        break
+            while (running.get() && !sock.isClosed) {
+                try {
+                    if (address == null) {
+                        address = InetAddress.getByName(hostIp)
+                    }
+
+                    // If PC stops replying for >2.5s, update status to Waiting/Paused without killing the session
+                    if (System.currentTimeMillis() - lastAckMs.get() > 2500L) {
+                        if (isLiveFlag.compareAndSet(true, false)) {
+                            mainHandler.post { onLiveStateChanged?.invoke(false) }
+                        }
                     }
 
                     buf.clear()
@@ -103,16 +157,17 @@ class UdpSender {
                     buf.putInt(0)
 
                     val arr = buf.array()
-                    val pkt = DatagramPacket(arr, arr.size, address, port)
-                    sock.send(pkt)
+                    sock.send(DatagramPacket(arr, arr.size, address, port))
+                } catch (_: Exception) {
+                    // Transient Wi-Fi error — stay alive and retry automatically
+                    address = null
+                    Thread.sleep(100)
+                }
+                try {
                     Thread.sleep(8)
+                } catch (_: InterruptedException) {
+                    break
                 }
-            } catch (_: Exception) {
-                if (running.getAndSet(false)) {
-                    mainHandler.post { onConnectionLost?.invoke() }
-                }
-            } finally {
-                try { sock.close() } catch (_: Exception) {}
             }
         }.apply {
             isDaemon = true
@@ -134,12 +189,14 @@ class UdpSender {
 
     fun stop() {
         running.set(false)
+        isLiveFlag.set(false)
         try { activeSocket?.close() } catch (_: Exception) {}
         activeSocket = null
         sendThread?.interrupt()
         ackThread?.interrupt()
         sendThread = null
         ackThread = null
+        releaseLocks()
         buttonsMask.set(0)
         lx = 0; ly = 0; rx = 0; ry = 0; gyroRoll = 0
     }
