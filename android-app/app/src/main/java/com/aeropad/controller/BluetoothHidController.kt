@@ -26,6 +26,7 @@ class BluetoothHidController(private val context: Context) {
 
     private val activeKeys = mutableSetOf<String>()
     private var mouseButtons: Int = 0
+    private var timeoutRunnable: Runnable? = null
 
     var onStatusChanged: ((Boolean, String?) -> Unit)? = null
 
@@ -44,6 +45,17 @@ class BluetoothHidController(private val context: Context) {
         0xC0.toByte(), 0xC0.toByte()
     )
 
+    private fun cancelTimeout() {
+        timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        timeoutRunnable = null
+    }
+
+    private fun fail(reason: String) {
+        cancelTimeout()
+        disconnect()
+        mainHandler.post { onStatusChanged?.invoke(false, reason) }
+    }
+
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<BluetoothDevice> {
         return try {
@@ -56,19 +68,31 @@ class BluetoothHidController(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun connect(device: BluetoothDevice) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            mainHandler.post { onStatusChanged?.invoke(false, "Bluetooth HID requires Android 9+") }
+            fail("Bluetooth HID requires Android 9+")
             return
         }
         val btAdapter = adapter ?: run {
-            mainHandler.post { onStatusChanged?.invoke(false, "Bluetooth unavailable") }
+            fail("Bluetooth unavailable")
             return
         }
         if (!btAdapter.isEnabled) {
-            mainHandler.post { onStatusChanged?.invoke(false, "Turn on Bluetooth first") }
+            fail("Turn on Bluetooth first")
             return
         }
 
-        btAdapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+        // Clean up any stale proxy before starting a fresh handshake
+        disconnect()
+
+        // 10-second handshake watchdog so UI never freezes
+        val watchdog = Runnable {
+            if (!isConnected) {
+                fail("BT timeout — remove & re-pair PC while AeroPad is open")
+            }
+        }
+        timeoutRunnable = watchdog
+        mainHandler.postDelayed(watchdog, 10_000L)
+
+        val okProxy = btAdapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 val hid = proxy as BluetoothHidDevice
                 hidDevice = hid
@@ -76,19 +100,26 @@ class BluetoothHidController(private val context: Context) {
                     "AeroPad", "AeroPad Wireless Controller", "AeroPad",
                     BluetoothHidDevice.SUBCLASS1_COMBO, hidDescriptor
                 )
-                hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
+                val regStarted = hid.registerApp(sdp, null, null, executor, object : BluetoothHidDevice.Callback() {
                     override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
                         if (registered) {
-                            hid.connect(device)
+                            val connOk = hid.connect(device)
+                            if (!connOk) {
+                                fail("BT connect rejected — re-pair PC in Bluetooth settings")
+                            }
+                        } else if (!isConnected) {
+                            fail("BT HID registration failed — close other BT controller apps")
                         }
                     }
 
                     override fun onConnectionStateChanged(dev: BluetoothDevice, state: Int) {
                         if (state == BluetoothProfile.STATE_CONNECTED) {
+                            cancelTimeout()
                             hostDevice = dev
                             isConnected = true
                             mainHandler.post { onStatusChanged?.invoke(true, dev.name ?: dev.address) }
                         } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                            cancelTimeout()
                             hostDevice = null
                             isConnected = false
                             activeKeys.clear()
@@ -97,18 +128,24 @@ class BluetoothHidController(private val context: Context) {
                         }
                     }
                 })
+                if (!regStarted) {
+                    fail("Could not register Bluetooth HID app")
+                }
             }
 
             override fun onServiceDisconnected(profile: Int) {
-                isConnected = false
-                hostDevice = null
-                mainHandler.post { onStatusChanged?.invoke(false, "Bluetooth service lost") }
+                fail("Bluetooth HID service disconnected")
             }
         }, BluetoothProfile.HID_DEVICE)
+
+        if (!okProxy) {
+            fail("Bluetooth HID profile not supported on this device")
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun disconnect() {
+        cancelTimeout()
         val dev = hostDevice
         val hid = hidDevice
         isConnected = false
