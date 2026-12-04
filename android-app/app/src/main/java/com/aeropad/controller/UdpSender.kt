@@ -1,84 +1,134 @@
 package com.aeropad.controller
 
+import android.os.Handler
+import android.os.Looper
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class UdpSender {
     private val running = AtomicBoolean(false)
-    private var thread: Thread? = null
+    private val buttonsMask = AtomicInteger(0)
+    private val lastAckMs = AtomicLong(0L)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    val buttonMask = AtomicInteger(0)
     @Volatile var lx: Short = 0
     @Volatile var ly: Short = 0
     @Volatile var rx: Short = 0
     @Volatile var ry: Short = 0
+    @Volatile var lt: Byte = 0
+    @Volatile var rt: Byte = 0
     @Volatile var gyroRoll: Short = 0
+    @Volatile var onConnectionLost: (() -> Unit)? = null
+
+    private var sendThread: Thread? = null
+    private var ackThread: Thread? = null
+    @Volatile private var activeSocket: DatagramSocket? = null
 
     fun setButton(bitIndex: Int, pressed: Boolean) {
+        if (bitIndex !in 0..31) return
+        val bit = 1 shl bitIndex
         while (true) {
-            val current = buttonMask.get()
-            val updated = if (pressed) current or (1 shl bitIndex) else current and (1 shl bitIndex).inv()
-            if (buttonMask.compareAndSet(current, updated)) break
+            val prev = buttonsMask.get()
+            val next = if (pressed) prev or bit else prev and bit.inv()
+            if (buttonsMask.compareAndSet(prev, next)) break
         }
     }
 
-    fun start(host: String, port: Int = 55123) {
-        if (running.getAndSet(true)) return
-        thread = Thread {
-            val socket = DatagramSocket()
-            val address = try { InetAddress.getByName(host) } catch (_: Exception) {
-                running.set(false)
-                socket.close()
-                return@Thread
-            }
+    fun start(hostIp: String, port: Int = 55123) {
+        stop()
+        running.set(true)
+        lastAckMs.set(System.currentTimeMillis())
 
-            val buf = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
-            val bytes = ByteArray(32)
-            val packet = DatagramPacket(bytes, 32, address, port)
-            var seq = 1
+        val sock = DatagramSocket().apply { soTimeout = 400 }
+        activeSocket = sock
 
-            try {
-                while (running.get()) {
-                    buf.clear()
-                    buf.putShort(0x4150.toShort()) // Magic "AP"
-                    buf.put(1)                     // Version
-                    buf.put(0)                     // Flags
-                    buf.putInt(seq++)              // Sequence
-                    buf.putInt(buttonMask.get())   // Buttons bitmask
-                    buf.putShort(lx)               // lx
-                    buf.putShort(ly)               // ly
-                    buf.putShort(rx)               // rx
-                    buf.putShort(ry)               // ry
-                    buf.put(0)                     // lt
-                    buf.put(0)                     // rt
-                    buf.putShort(gyroRoll)         // gyro_roll
-                    buf.putShort(0)                // gyro_pitch
-                    buf.putShort(0)                // gyro_yaw
-                    buf.putInt(1234)               // session_token
-
-                    buf.flip()
-                    buf.get(bytes)
-                    socket.send(packet)
-                    Thread.sleep(8) // ~125 Hz
+        // Background listener for PC receiver heartbeats
+        ackThread = Thread {
+            val rbuf = ByteArray(32)
+            val rpkt = DatagramPacket(rbuf, rbuf.size)
+            while (running.get() && !sock.isClosed) {
+                try {
+                    sock.receive(rpkt)
+                    val msg = String(rpkt.data, 0, rpkt.length)
+                    if (msg == "AEROPAD_ACK") {
+                        lastAckMs.set(System.currentTimeMillis())
+                    }
+                } catch (_: SocketTimeoutException) {
+                    // Normal timeout; loop checks running flag
+                } catch (_: Exception) {
+                    break
                 }
-            } catch (_: Exception) {
-            } finally {
-                socket.close()
             }
         }.apply {
-            priority = Thread.MAX_PRIORITY
+            isDaemon = true
+            start()
+        }
+
+        // 125 Hz input sender + 1.8s heartbeat watchdog
+        sendThread = Thread {
+            try {
+                val address = InetAddress.getByName(hostIp)
+                val buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+                var seq = 1
+
+                while (running.get() && !sock.isClosed) {
+                    if (System.currentTimeMillis() - lastAckMs.get() > 1800L) {
+                        running.set(false)
+                        try { sock.close() } catch (_: Exception) {}
+                        mainHandler.post { onConnectionLost?.invoke() }
+                        break
+                    }
+
+                    buf.clear()
+                    buf.put(1.toByte())
+                    buf.put(0.toByte())
+                    buf.putInt(seq++)
+                    buf.putInt(buttonsMask.get())
+                    buf.putShort(lx)
+                    buf.putShort(ly)
+                    buf.putShort(rx)
+                    buf.putShort(ry)
+                    buf.put(lt)
+                    buf.put(rt)
+                    buf.putShort(gyroRoll)
+                    buf.putShort(0.toShort())
+                    buf.putShort(0.toShort())
+                    buf.putInt(0)
+
+                    val arr = buf.array()
+                    val pkt = DatagramPacket(arr, arr.size, address, port)
+                    sock.send(pkt)
+                    Thread.sleep(8)
+                }
+            } catch (_: Exception) {
+                if (running.getAndSet(false)) {
+                    mainHandler.post { onConnectionLost?.invoke() }
+                }
+            } finally {
+                try { sock.close() } catch (_: Exception) {}
+            }
+        }.apply {
+            isDaemon = true
             start()
         }
     }
 
     fun stop() {
         running.set(false)
-        thread?.interrupt()
-        thread = null
+        try { activeSocket?.close() } catch (_: Exception) {}
+        activeSocket = null
+        sendThread?.interrupt()
+        ackThread?.interrupt()
+        sendThread = null
+        ackThread = null
+        buttonsMask.set(0)
+        lx = 0; ly = 0; rx = 0; ry = 0; gyroRoll = 0
     }
 }

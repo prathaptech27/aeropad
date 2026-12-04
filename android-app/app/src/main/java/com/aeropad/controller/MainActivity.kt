@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
                         gyroController.start()
                         udpSender.start(ip)
                     },
+                    onRegisterConnectionLost = { cb -> udpSender.onConnectionLost = cb },
                     onDisconnect = {
                         udpSender.stop()
                         gyroController.stop()
@@ -222,6 +223,7 @@ fun AeroPadApp(
     gyroRoll: Float,
     onSteerSensitivityChanged: (Float) -> Unit,
     onStartStreaming: (String) -> Unit,
+    onRegisterConnectionLost: ((() -> Unit)) -> Unit,
     onDisconnect: () -> Unit,
     onSyncProfile: (String, GameProfile) -> Unit,
     onRecenter: () -> Unit,
@@ -429,7 +431,18 @@ fun AeroPadApp(
         onDispose { ProfileSync.stopPollingPc() }
     }
 
-    LaunchedEffect(Unit) { runScan() }
+    LaunchedEffect(Unit) {
+        onRegisterConnectionLost {
+            if (connected) {
+                ProfileSync.stopPollingPc()
+                onDisconnect()
+                connected = false
+                connError = "RECEIVER STOPPED OR SIGNAL LOST"
+                showMenu = true
+            }
+        }
+        runScan()
+    }
 
     Box(
         modifier = Modifier
