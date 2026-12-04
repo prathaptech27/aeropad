@@ -492,6 +492,45 @@ fun AeroPadApp(
             val areaW = constraints.maxWidth.toFloat()
             val areaH = constraints.maxHeight.toFloat()
 
+            // Empty-space 360° camera look touchpad (active outside Edit Mode)
+            if (!editMode) {
+                val lookScope = rememberCoroutineScope()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            var stopJob: Job? = null
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = true)
+                                var lastPos = down.position
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) break
+                                    if (!change.isConsumed) {
+                                        val dx = change.position.x - lastPos.x
+                                        val dy = change.position.y - lastPos.y
+                                        lastPos = change.position
+                                        change.consume()
+                                        if (dx != 0f || dy != 0f) {
+                                            val vx = (dx / 18f).coerceIn(-1f, 1f)
+                                            val vy = (dy / 18f).coerceIn(-1f, 1f)
+                                            onRightStick(vx, vy)
+                                            stopJob?.cancel()
+                                            stopJob = lookScope.launch {
+                                                delay(35)
+                                                onRightStick(0f, 0f)
+                                            }
+                                        }
+                                    }
+                                }
+                                stopJob?.cancel()
+                                onRightStick(0f, 0f)
+                            }
+                        }
+                )
+            }
+
             if (activeProfile.motion.enabled) {
                 OledSteeringWheel(
                     motion = activeProfile.motion,

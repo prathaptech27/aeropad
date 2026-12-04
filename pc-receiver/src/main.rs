@@ -240,7 +240,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
 
                         process_stick(&profile.left_stick, pkt.lx, pkt.ly, &mut desired_keys, &mut mx, &mut my);
-                        process_stick(&profile.right_stick, pkt.rx, pkt.ry, &mut desired_keys, &mut mx, &mut my);
+                        if profile.right_stick.enabled {
+                            process_stick(&profile.right_stick, pkt.rx, pkt.ry, &mut desired_keys, &mut mx, &mut my);
+                        } else if pkt.rx != 0 || pkt.ry != 0 {
+                            mx += (pkt.rx as f32 / 32767.0) * 14.0;
+                            my += (pkt.ry as f32 / 32767.0) * 14.0;
+                        }
 
                         if profile.motion.enabled {
                             let mut roll = pkt.gyro_roll as f32 / 32767.0;
