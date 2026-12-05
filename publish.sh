@@ -3,7 +3,7 @@ set -e
 
 VER="${1:?Usage: ./publish.sh <version> [notes]}"
 NOTES="${2:-AeroPad v$VER update}"
-CODE=$(echo "$VER" | tr -dc '0-9')
+IFS="." read -r _MAJ _MIN _PAT <<< "$VER"; CODE=$(( _MAJ * 10000 + _MIN * 100 + _PAT ))
 
 echo "=== Bumping AeroPad to v$VER (versionCode $CODE) ==="
 python3 - "$VER" "$CODE" << 'PY'
