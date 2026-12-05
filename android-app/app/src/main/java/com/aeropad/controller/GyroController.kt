@@ -5,126 +5,99 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import android.view.Surface
 import android.view.WindowManager
 import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.pow
+import kotlin.math.atan2
 import kotlin.math.sign
 import kotlin.math.sqrt
 
 class GyroController(
     private val context: Context,
-    private val onRollChanged: (Short) -> Unit
+    private val onRoll: (Short) -> Unit
 ) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    @Suppress("DEPRECATION")
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
-    private val rotationSensor =
-        sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
-
-    private val rotationMatrix = FloatArray(9)
-    private var centerRollRad = 0f
-    @Volatile private var recenterRequested = false
-    private var smoothedNorm = 0f
+    private val gravitySensor: Sensor? =
+        sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     @Volatile var sensitivity: Float = 1.0f
-    private val baseMaxSteerDeg = 35f   // Asphalt-grade crisp left/right lock (~35 deg at 1.0x)
-    private val tremorDeadzone = 0.06f  // Rock-solid straight driving with zero hand jitter
-    private val curvePower = 1.25f      // Fine center precision, snappy cornering
-    private val smoothingAlpha = 0.38f  // Low-latency EMA smoothing
+    @Volatile private var running = false
+    @Volatile private var needsCenter = true
+    private var centerDeg = 0f
+    private var filteredDeg = 0f
+    private var lastRawDeg = 0f
+
+    // Symmetric steering tuning: 3.5° deadzone around your natural grip, 35° = full lock
+    private val deadzoneDeg = 3.5f
+    private val maxSteerDeg = 35.0f
 
     fun start() {
-        centerRollRad = 0f
-        recenterRequested = false
-        smoothedNorm = 0f
-        rotationSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST)
-        }
+        if (running) return
+        val sensor = gravitySensor ?: return
+        running = true
+        needsCenter = true
+        filteredDeg = 0f
+        sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
     fun stop() {
+        if (!running) return
+        running = false
         sensorManager.unregisterListener(this)
-        smoothedNorm = 0f
-        onRollChanged(0)
+        onRoll(0.toShort())
     }
 
     fun recenter() {
-        recenterRequested = true
-        smoothedNorm = 0f
-        onRollChanged(0)
+        centerDeg = lastRawDeg
+        filteredDeg = 0f
+        onRoll(0.toShort())
     }
 
     @Suppress("DEPRECATION")
-    private fun displayRotation(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                context.display?.rotation ?: windowManager.defaultDisplay.rotation
-            } catch (_: Exception) {
-                windowManager.defaultDisplay.rotation
-            }
-        } else {
-            windowManager.defaultDisplay.rotation
+    private fun isReverseLandscape(): Boolean {
+        return try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            wm?.defaultDisplay?.rotation == Surface.ROTATION_270
+        } catch (_: Exception) {
+            false
         }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        val ux: Float
-        val uy: Float
-        if (event.sensor.type == Sensor.TYPE_GRAVITY) {
-            val gx = event.values[0]
-            val gy = event.values[1]
-            val gz = event.values[2]
-            val norm = sqrt(gx * gx + gy * gy + gz * gz)
-            if (norm < 1f) return
-            ux = gx / norm
-            uy = gy / norm
-        } else {
-            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-            // World-UP unit vector projected onto device X and Y axes
-            ux = rotationMatrix[6]
-            uy = rotationMatrix[7]
+        if (!running) return
+        val ax = event.values[0]
+        val ay = event.values[1]
+        val az = event.values[2]
+
+        // Pitch-immune steering angle in degrees (unaffected by tilting phone toward/away from face)
+        val perp = sqrt((ax * ax + az * az).toDouble()).coerceAtLeast(0.001)
+        var rawDeg = Math.toDegrees(atan2(ay.toDouble(), perp)).toFloat()
+        if (isReverseLandscape()) rawDeg = -rawDeg
+
+        lastRawDeg = rawDeg
+        if (needsCenter) {
+            centerDeg = rawDeg
+            filteredDeg = 0f
+            needsCenter = false
+            onRoll(0.toShort())
+            return
         }
 
-        // Isolate STRICTLY the left-right screen axis (+ = steer right/CW, - = steer left/CCW).
-        // Tilting the phone forward or backward (pitch) never alters this axis.
-        val lateral = when (displayRotation()) {
-            Surface.ROTATION_90 -> uy
-            Surface.ROTATION_270 -> -uy
-            Surface.ROTATION_180 -> ux
-            else -> -ux
-        }.coerceIn(-1f, 1f)
+        // Light low-pass filter to remove hand jitter without adding lag
+        val deltaDeg = rawDeg - centerDeg
+        filteredDeg += (deltaDeg - filteredDeg) * 0.45f
 
-        val rawRollRad = asin(lateral.toDouble()).toFloat()
-
-        if (recenterRequested) {
-            centerRollRad = rawRollRad.coerceIn(-0.45f, 0.45f)
-            recenterRequested = false
-        }
-
-        val deltaRad = rawRollRad - centerRollRad
-        val effectiveMaxDeg = (baseMaxSteerDeg / sensitivity.coerceIn(0.5f, 2.5f)).coerceIn(14f, 70f)
-        val maxRad = Math.toRadians(effectiveMaxDeg.toDouble()).toFloat()
-        val linear = (deltaRad / maxRad).coerceIn(-1f, 1f)
-
-        val mag = abs(linear)
-        val shaped = if (mag <= tremorDeadzone) {
+        val absDeg = abs(filteredDeg)
+        val normalized = if (absDeg <= deadzoneDeg) {
             0f
         } else {
-            val rescaled = ((mag - tremorDeadzone) / (1f - tremorDeadzone)).coerceIn(0f, 1f)
-            sign(linear) * rescaled.pow(curvePower)
+            val scaled = ((absDeg - deadzoneDeg) / (maxSteerDeg - deadzoneDeg)).coerceIn(0f, 1f)
+            (scaled * sign(filteredDeg) * sensitivity).coerceIn(-1f, 1f)
         }
 
-        smoothedNorm += smoothingAlpha * (shaped - smoothedNorm)
-        if (shaped == 0f && abs(smoothedNorm) < 0.015f) smoothedNorm = 0f
-
-        val out = (smoothedNorm * 32767f).toInt().coerceIn(-32767, 32767).toShort()
-        onRollChanged(out)
+        onRoll((normalized * 32767f).toInt().toShort())
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

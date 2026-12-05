@@ -332,6 +332,12 @@ fun AeroPadApp(
     var editingBtn by remember { mutableStateOf<ControlButton?>(null) }
     var showSensPanel by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
+    var showPresetsDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(activeIndex) {
+        if (activeProfile.motion.enabled) {
+            onRecenter()
+        }
+    }
     var newProfileName by remember { mutableStateOf("") }
 
     var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
@@ -1153,6 +1159,12 @@ fun AeroPadApp(
                                         showNewProfileDialog = true
                                     }
                                 )
+                                HudChipButton(
+                                    text = "PRESETS",
+                                    bg = Color(0xFF312E81),
+                                    border = Color(0xFF818CF8),
+                                    onClick = { showPresetsDialog = true }
+                                )
                             }
                         }
 
@@ -1537,6 +1549,151 @@ fun AeroPadApp(
                 },
                 dismissButton = {
                     TextButton(onClick = { showTypeDialog = false }) {
+                        Text("Close", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        // Preset Profiles Picker Dialog
+        if (showPresetsDialog) {
+            val base = activeProfile
+            val c0 = base.controls.firstOrNull()
+            val presetBuilders = if (c0 != null) listOf(
+                "GTA Walking (Sticks + CAR F)" to {
+                    base.copy(
+                        id = "preset-gta-walk-${System.currentTimeMillis()}",
+                        name = "GTA Walking",
+                        motion = base.motion.copy(enabled = false),
+                        leftStick = base.leftStick.copy(enabled = true),
+                        rightStick = base.rightStick.copy(enabled = false),
+                        controls = listOf(
+                            c0.copy(id = "jump", label = "JUMP", key = "Space", bitIndex = 0, x = 0.84f, y = 0.68f, width = 0.11f, height = 0.16f),
+                            c0.copy(id = "sprint", label = "RUN", key = "ShiftLeft", bitIndex = 1, x = 0.71f, y = 0.68f, width = 0.11f, height = 0.16f),
+                            c0.copy(id = "shoot", label = "FIRE", key = "MouseLeft", bitIndex = 2, x = 0.84f, y = 0.46f, width = 0.11f, height = 0.18f),
+                            c0.copy(id = "aim", label = "AIM", key = "MouseRight", bitIndex = 3, x = 0.71f, y = 0.46f, width = 0.11f, height = 0.18f),
+                            c0.copy(id = "reload", label = "R", key = "KeyR", bitIndex = 4, x = 0.84f, y = 0.24f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "enter_car", label = "CAR F", key = "KeyF", bitIndex = 5, x = 0.04f, y = 0.18f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "enter", label = "ENTER", key = "Enter", bitIndex = 6, x = 0.16f, y = 0.18f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "crouch", label = "CTRL", key = "CtrlLeft", bitIndex = 7, x = 0.58f, y = 0.68f, width = 0.10f, height = 0.15f)
+                        )
+                    )
+                },
+                "GTA Driving (Tilt Steer + Pedals)" to {
+                    base.copy(
+                        id = "gta-driving",
+                        name = "GTA Driving",
+                        motion = base.motion.copy(enabled = true),
+                        leftStick = base.leftStick.copy(enabled = false),
+                        rightStick = base.rightStick.copy(enabled = false),
+                        controls = listOf(
+                            c0.copy(id = "gas", label = "GAS", key = "KeyW", bitIndex = 0, x = 0.84f, y = 0.56f, width = 0.13f, height = 0.34f),
+                            c0.copy(id = "brake", label = "BRAKE", key = "KeyS", bitIndex = 1, x = 0.03f, y = 0.56f, width = 0.13f, height = 0.34f),
+                            c0.copy(id = "handbrake", label = "DRIFT", key = "Space", bitIndex = 2, x = 0.69f, y = 0.72f, width = 0.12f, height = 0.18f),
+                            c0.copy(id = "exit_car", label = "EXIT F", key = "KeyF", bitIndex = 3, x = 0.04f, y = 0.18f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "horn", label = "HORN", key = "KeyE", bitIndex = 4, x = 0.17f, y = 0.74f, width = 0.10f, height = 0.15f),
+                            c0.copy(id = "cam", label = "CAM V", key = "KeyV", bitIndex = 5, x = 0.86f, y = 0.18f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "look_back", label = "REAR C", key = "KeyC", bitIndex = 6, x = 0.74f, y = 0.18f, width = 0.10f, height = 0.14f),
+                            c0.copy(id = "boost", label = "NITRO", key = "ShiftLeft", bitIndex = 7, x = 0.69f, y = 0.52f, width = 0.12f, height = 0.16f)
+                        )
+                    )
+                },
+                "FPS Shooter (WASD + 360° Aim)" to {
+                    base.copy(
+                        id = "preset-fps-${System.currentTimeMillis()}",
+                        name = "FPS Shooter",
+                        motion = base.motion.copy(enabled = false),
+                        leftStick = base.leftStick.copy(enabled = true),
+                        rightStick = base.rightStick.copy(enabled = false),
+                        controls = listOf(
+                            c0.copy(id = "fire", label = "FIRE", key = "MouseLeft", bitIndex = 0, x = 0.83f, y = 0.54f, width = 0.13f, height = 0.24f),
+                            c0.copy(id = "ads", label = "ADS", key = "MouseRight", bitIndex = 1, x = 0.69f, y = 0.54f, width = 0.12f, height = 0.20f),
+                            c0.copy(id = "jump", label = "JUMP", key = "Space", bitIndex = 2, x = 0.84f, y = 0.26f, width = 0.11f, height = 0.16f),
+                            c0.copy(id = "reload", label = "RELOAD", key = "KeyR", bitIndex = 3, x = 0.70f, y = 0.26f, width = 0.11f, height = 0.16f),
+                            c0.copy(id = "crouch", label = "CROUCH", key = "KeyC", bitIndex = 4, x = 0.57f, y = 0.70f, width = 0.10f, height = 0.15f),
+                            c0.copy(id = "use", label = "USE E", key = "KeyE", bitIndex = 5, x = 0.04f, y = 0.20f, width = 0.10f, height = 0.14f)
+                        )
+                    )
+                },
+                "Racing Wheel (Pure Tilt + Pedals)" to {
+                    base.copy(
+                        id = "preset-racing-${System.currentTimeMillis()}",
+                        name = "Racing Wheel",
+                        motion = base.motion.copy(enabled = true),
+                        leftStick = base.leftStick.copy(enabled = false),
+                        rightStick = base.rightStick.copy(enabled = false),
+                        controls = listOf(
+                            c0.copy(id = "gas", label = "GAS", key = "KeyW", bitIndex = 0, x = 0.83f, y = 0.48f, width = 0.14f, height = 0.42f),
+                            c0.copy(id = "brake", label = "BRAKE", key = "KeyS", bitIndex = 1, x = 0.03f, y = 0.48f, width = 0.14f, height = 0.42f),
+                            c0.copy(id = "drift", label = "DRIFT", key = "Space", bitIndex = 2, x = 0.68f, y = 0.72f, width = 0.12f, height = 0.18f),
+                            c0.copy(id = "nitro", label = "NOS", key = "ShiftLeft", bitIndex = 3, x = 0.68f, y = 0.48f, width = 0.12f, height = 0.18f),
+                            c0.copy(id = "cam", label = "CAM", key = "KeyC", bitIndex = 4, x = 0.85f, y = 0.18f, width = 0.10f, height = 0.14f)
+                        )
+                    )
+                }
+            ) else emptyList()
+
+            AlertDialog(
+                onDismissRequest = { showPresetsDialog = false },
+                containerColor = Color(0xFF0F172A),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = { Text("Preset Profiles", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        presetBuilders.forEach { (title, buildPreset) ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HudChipButton(
+                                        text = "APPLY TO CURRENT",
+                                        bg = Color(0xFF0284C7),
+                                        border = Color(0xFF38BDF8),
+                                        onClick = {
+                                            val built = buildPreset()
+                                            val updated = profiles.toMutableList()
+                                            updated[activeIndex] = built.copy(id = activeProfile.id, name = activeProfile.name)
+                                            profiles = updated
+                                            ProfileStore.save(context, profiles)
+                                            if (connected) onSyncProfile(ipText.trim(), profiles[activeIndex])
+                                            showPresetsDialog = false
+                                        }
+                                    )
+                                    HudChipButton(
+                                        text = "+ ADD AS NEW",
+                                        bg = Color(0xFF16A34A),
+                                        border = Color(0xFF4ADE80),
+                                        onClick = {
+                                            val built = buildPreset()
+                                            profiles = profiles + built
+                                            activeIndex = profiles.lastIndex
+                                            ProfileStore.save(context, profiles)
+                                            if (connected) onSyncProfile(ipText.trim(), built)
+                                            showPresetsDialog = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { showPresetsDialog = false }) {
                         Text("Close", color = Color(0xFF94A3B8))
                     }
                 }

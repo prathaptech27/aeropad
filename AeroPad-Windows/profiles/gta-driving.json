@@ -4,7 +4,7 @@
   "motion": {
     "enabled": true,
     "invert": false,
-    "deadzone": 0.08,
+    "deadzone": 0.02,
     "negative_key": "KeyA",
     "positive_key": "KeyD",
     "sensitivity": 1.0
