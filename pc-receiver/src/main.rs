@@ -233,9 +233,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if connected {
                         backend.release_all(&mut active_keys);
                         last_pkt = None;
-                        steer_dir = 0;
-                        steer_on = false;
-                        steer_ticks = 0;
+                        steer_tick = 0;
                         target_mx = 0.0;
                         target_my = 0.0;
                         smooth_mx = 0.0;
