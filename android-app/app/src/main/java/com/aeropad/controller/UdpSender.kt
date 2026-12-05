@@ -33,6 +33,7 @@ class UdpSender(private val context: Context? = null) {
 
     // Fires true when PC receiver is actively acknowledging, false if PC receiver stops/pauses
     @Volatile var onLiveStateChanged: ((Boolean) -> Unit)? = null
+    @Volatile var onPingUpdated: ((Int) -> Unit)? = null
     @Volatile var onConnectionLost: (() -> Unit)? = null
 
     private var sendThread: Thread? = null
@@ -109,6 +110,16 @@ class UdpSender(private val context: Context? = null) {
                         if (isLiveFlag.compareAndSet(false, true)) {
                             mainHandler.post { onLiveStateChanged?.invoke(true) }
                         }
+                    } else if (msg.startsWith("PONG:")) {
+                        lastAckMs.set(System.currentTimeMillis())
+                        if (isLiveFlag.compareAndSet(false, true)) {
+                            mainHandler.post { onLiveStateChanged?.invoke(true) }
+                        }
+                        val sentNs = msg.substring(5).toLongOrNull()
+                        if (sentNs != null) {
+                            val rttMs = ((System.nanoTime() - sentNs) / 1_000_000L).toInt().coerceIn(1, 999)
+                            mainHandler.post { onPingUpdated?.invoke(rttMs) }
+                        }
                     }
                 } catch (_: SocketTimeoutException) {
                 } catch (_: Exception) {
@@ -126,6 +137,7 @@ class UdpSender(private val context: Context? = null) {
             val buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
             var seq = 1
             var address: InetAddress? = null
+            var lastPingSentMs = 0L
 
             while (running.get() && !sock.isClosed) {
                 try {
@@ -136,7 +148,10 @@ class UdpSender(private val context: Context? = null) {
                     // If PC stops replying for >2.5s, update status to Waiting/Paused without killing the session
                     if (System.currentTimeMillis() - lastAckMs.get() > 2500L) {
                         if (isLiveFlag.compareAndSet(true, false)) {
-                            mainHandler.post { onLiveStateChanged?.invoke(false) }
+                            mainHandler.post {
+                                onLiveStateChanged?.invoke(false)
+                                onPingUpdated?.invoke(-1)
+                            }
                         }
                     }
 
@@ -158,6 +173,12 @@ class UdpSender(private val context: Context? = null) {
 
                     val arr = buf.array()
                     sock.send(DatagramPacket(arr, arr.size, address, port))
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastPingSentMs >= 500L) {
+                        lastPingSentMs = nowMs
+                        val pingBytes = "PING:${System.nanoTime()}".toByteArray(Charsets.UTF_8)
+                        sock.send(DatagramPacket(pingBytes, pingBytes.size, address, port))
+                    }
                 } catch (_: Exception) {
                     // Transient Wi-Fi error — stay alive and retry automatically
                     address = null
@@ -199,5 +220,6 @@ class UdpSender(private val context: Context? = null) {
         releaseLocks()
         buttonsMask.set(0)
         lx = 0; ly = 0; rx = 0; ry = 0; gyroRoll = 0
+        mainHandler.post { onPingUpdated?.invoke(-1) }
     }
 }

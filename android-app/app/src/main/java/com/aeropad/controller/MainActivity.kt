@@ -1,6 +1,11 @@
 package com.aeropad.controller
 
 import android.content.pm.ActivityInfo
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -67,13 +72,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var udpSender: UdpSender
     private lateinit var gyroController: GyroController
     private val gyroRollState = mutableStateOf(0f)
+    private val pingMsState = mutableIntStateOf(-1)
     @Volatile private var touchSteeringActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        udpSender = UdpSender(this)
+        udpSender = UdpSender(this).apply { onPingUpdated = { ms -> pingMsState.intValue = ms } }
         gyroController = GyroController(this) { rawRoll ->
             if (!touchSteeringActive) {
                 udpSender.gyroRoll = rawRoll
@@ -96,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     },
                     defaultIp = "10.169.44.142",
                     gyroRoll = gyroRollState.value,
+                    pingMs = pingMsState.intValue,
                     onSteerSensitivityChanged = { sens -> gyroController.sensitivity = sens },
                     onStartStreaming = { ip ->
                         gyroController.start()
@@ -225,6 +232,7 @@ fun AeroPadApp(
     onToggleRotate: () -> Unit,
     defaultIp: String,
     gyroRoll: Float,
+    pingMs: Int,
     onSteerSensitivityChanged: (Float) -> Unit,
     onStartStreaming: (String) -> Unit,
     onRegisterConnectionLost: ((() -> Unit)) -> Unit,
@@ -663,6 +671,20 @@ fun AeroPadApp(
                     )
                 }
 
+                if (connected) {
+                    val pingColor = when {
+                        pingMs in 1..25 -> Color(0xFF4ADE80)
+                        pingMs in 26..60 -> Color(0xFFFBBF24)
+                        else -> Color(0xFFF87171)
+                    }
+                    Text(
+                        text = if (pingMs > 0) "${pingMs}ms" else "--ms",
+                        color = pingColor,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -759,6 +781,7 @@ fun AeroPadApp(
                             Triple("CONNECT", "CONNECT", if (connected) Color(0xFF22C55E) else Color(0xFF38BDF8)),
                             Triple("PROFILES", "PROFILES", Color(0xFF0EA5E9)),
                             Triple("SETTINGS", "SETTINGS", Color(0xFFA855F7)),
+                            Triple("ADVANCED", "ADVANCED", Color(0xFF10B981)),
                             Triple("LAYOUT", "EDIT LAYOUT", Color(0xFFF59E0B))
                         )
                         tabs.forEach { (id, label, accent) ->
@@ -1050,6 +1073,64 @@ fun AeroPadApp(
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF475569),
                                     onClick = onToggleRotate
+                                )
+                            }
+                        }
+
+                        "ADVANCED" -> {
+                            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                            var batteryUnrestricted by remember {
+                                mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                HudChipButton(
+                                    text = if (batteryUnrestricted) "BATTERY: UNRESTRICTED ✓" else "DISABLE BATTERY OPT",
+                                    bg = if (batteryUnrestricted) Color(0xFF14532D) else Color(0xFF9A3412),
+                                    border = if (batteryUnrestricted) Color(0xFF4ADE80) else Color(0xFFFB923C),
+                                    onClick = {
+                                        try {
+                                            val intent = Intent(
+                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {
+                                            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(fallback)
+                                        }
+                                        batteryUnrestricted = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = "APP BATTERY SETTINGS",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF38BDF8),
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.parse("package:${context.packageName}")
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = "WI-FI SETTINGS",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF475569),
+                                    onClick = {
+                                        val intent = Intent(Settings.ACTION_WIFI_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
                                 )
                             }
                         }

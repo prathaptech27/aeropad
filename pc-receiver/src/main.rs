@@ -222,6 +222,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         loop {
             match socket.recv_from(&mut buf) {
+                Ok((len, src_addr)) if len > 5 && &buf[..5] == b"PING:" => {
+                    let mut reply = [0u8; 64];
+                    let rlen = len.min(reply.len());
+                    reply[..5].copy_from_slice(b"PONG:");
+                    reply[5..rlen].copy_from_slice(&buf[5..rlen]);
+                    let _ = socket.send_to(&reply[..rlen], src_addr);
+                }
                 Ok((len, _src_addr)) if len > 5 && &buf[..5] == b"TYPE:" => {
                     if let Ok(text) = std::str::from_utf8(&buf[5..len]) {
                         type_text_via_backend(&mut backend, text);
