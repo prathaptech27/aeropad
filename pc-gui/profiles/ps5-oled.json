@@ -1,7 +1,7 @@
 {
   "id": "ps5-oled",
   "name": "PS5 - OLED",
-  "updated_at": 1796451132862,
+  "updated_at": 1796452107748,
   "motion": {
     "enabled": false,
     "invert": false,
@@ -14,17 +14,17 @@
     "wheel_size": 0.2199999988079071
   },
   "left_stick": {
-    "enabled": false,
-    "mode": "off",
-    "x": 0.45347556471824646,
-    "y": 0.3305578827857971,
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.07793229073286057,
+    "y": 0.6300731301307678,
     "size": 0.14499999582767487,
     "deadzone": 0.15000000596046448,
     "sensitivity": 3
   },
   "right_stick": {
-    "enabled": true,
-    "mode": "mouse",
+    "enabled": false,
+    "mode": "off",
     "x": 0.07580118626356125,
     "y": 0.6475562453269958,
     "size": 0.13500000536441803,

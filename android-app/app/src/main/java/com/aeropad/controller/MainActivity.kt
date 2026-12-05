@@ -21,6 +21,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -262,6 +264,13 @@ fun AeroPadApp(
     var showTypeDialog by remember { mutableStateOf(false) }
     var typeInput by remember { mutableStateOf("") }
     var typeAutoEnter by remember { mutableStateOf(true) }
+    val prefs = remember { context.getSharedPreferences("aeropad_prefs", Context.MODE_PRIVATE) }
+    var lookSensitivity by remember { mutableStateOf(prefs.getFloat("look_sens", 0.40f)) }
+    var showLookSensPanel by remember { mutableStateOf(false) }
+    var typedHistory by remember {
+        val raw = prefs.getString("typed_history", "") ?: ""
+        mutableStateOf(raw.split("\n").filter { it.isNotBlank() })
+    }
     var activeTab by remember { mutableStateOf("CONNECT") } // CONNECT | PROFILES | SETTINGS | LAYOUT
     var editMode by remember { mutableStateOf(false) }
     var editBarBottom by remember { mutableStateOf(false) }
@@ -544,7 +553,7 @@ fun AeroPadApp(
                                         if (dx != 0f || dy != 0f) {
                                             val vx = (dx / 6f).coerceIn(-1f, 1f)
                                             val vy = (dy / 6f).coerceIn(-1f, 1f)
-                                            onRightStick(vx, vy)
+                                            onRightStick((vx * lookSensitivity).coerceIn(-1f, 1f), (vy * lookSensitivity).coerceIn(-1f, 1f))
                                             stopJob?.cancel()
                                             stopJob = lookScope.launch {
                                                 delay(25)
@@ -689,6 +698,36 @@ fun AeroPadApp(
                     )
                 }
 
+                if (profiles.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x3338BDF8))
+                            .border(1.dp, Color(0x9938BDF8), RoundedCornerShape(12.dp))
+                            .clickable {
+                                val nextIdx = (activeIndex + 1) % profiles.size
+                                activeIndex = nextIdx
+                                selectedItemId = null
+                                if (connected) onSyncProfile(ipText.trim(), profiles[nextIdx])
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        val shortName = activeProfile.name.take(10).uppercase()
+                        Text("⇄ $shortName", color = Color(0xFF7DD3FC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x33A855F7))
+                        .border(1.dp, Color(0x99A855F7), RoundedCornerShape(12.dp))
+                        .clickable { showLookSensPanel = !showLookSensPanel }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("360° ${(lookSensitivity * 100).toInt()}%", color = Color(0xFFD8B4FE), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -726,6 +765,32 @@ fun AeroPadApp(
         }
 
         // Quick floating sensitivity slider overlay during racing gameplay
+        if (showLookSensPanel && !showMenu && !editMode) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xE60F172A))
+                    .border(1.dp, Color(0x99A855F7), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("360° LOOK", color = Color(0xFFD8B4FE), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Slider(
+                    value = lookSensitivity,
+                    onValueChange = {
+                        lookSensitivity = it
+                        prefs.edit().putFloat("look_sens", it).apply()
+                    },
+                    valueRange = 0.10f..1.50f,
+                    modifier = Modifier.width(150.dp)
+                )
+                Text("${(lookSensitivity * 100).toInt()}%", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
         if (showSensPanel && !showMenu && !editMode && activeProfile.motion.enabled) {
             Row(
                 modifier = Modifier
@@ -1286,7 +1351,7 @@ fun AeroPadApp(
             }
         }
 
-        // Keyboard / Cheat Code Typing Popup
+        // Keyboard / Cheat Code Typing Popup (with scrollable history)
         if (showTypeDialog) {
             AlertDialog(
                 onDismissRequest = { showTypeDialog = false },
@@ -1295,7 +1360,13 @@ fun AeroPadApp(
                 textContentColor = Color(0xFFCBD5E1),
                 title = { Text("Type Word or Cheat Code", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = typeInput,
                             onValueChange = { typeInput = it },
@@ -1319,14 +1390,37 @@ fun AeroPadApp(
                             )
                             Text("Press Enter after typing", color = Color(0xFFCBD5E1), fontSize = 12.sp)
                         }
+                        if (typedHistory.isNotEmpty()) {
+                            Text("RECENT (SCROLL & TAP TO SEND)", color = Color(0xFF94A3B8), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            typedHistory.forEach { item ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            onSendText(ipText.trim(), item, typeAutoEnter)
+                                            showTypeDialog = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(item, color = Color(0xFFE2E8F0), fontSize = 12.sp)
+                                }
+                            }
+                        }
                     }
                 },
                 confirmButton = {
                     Button(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
                         onClick = {
-                            if (typeInput.isNotEmpty()) {
-                                onSendText(ipText.trim(), typeInput, typeAutoEnter)
+                            val clean = typeInput.trim()
+                            if (clean.isNotEmpty()) {
+                                onSendText(ipText.trim(), clean, typeAutoEnter)
+                                val updated = (listOf(clean) + typedHistory.filter { it != clean }).take(20)
+                                typedHistory = updated
+                                prefs.edit().putString("typed_history", updated.joinToString("\n")).apply()
                                 typeInput = ""
                                 showTypeDialog = false
                             }
@@ -1340,7 +1434,6 @@ fun AeroPadApp(
                 }
             )
         }
-
 
         // Create New Profile Dialog
         if (showNewProfileDialog) {
