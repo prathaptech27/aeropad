@@ -251,6 +251,30 @@ fun AeroPadApp(
     var profiles by remember { mutableStateOf(ProfileStore.load(context)) }
     var activeIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
+        val walkIdx = profiles.indexOfFirst {
+            it.id != "gta-driving" && !it.name.equals("GTA Driving", ignoreCase = true)
+        }
+        if (walkIdx != -1) {
+            val walkProf = profiles[walkIdx]
+            if (walkProf.controls.isNotEmpty() && walkProf.controls.none { it.key.equals("KeyF", ignoreCase = true) }) {
+                val usedBits = walkProf.controls.map { it.bitIndex }.toSet()
+                val nextBit = (0..31).firstOrNull { it !in usedBits } ?: walkProf.controls.size
+                val carBtn = walkProf.controls.first().copy(
+                    id = "enter_car",
+                    label = "CAR F",
+                    key = "KeyF",
+                    bitIndex = nextBit,
+                    x = 0.04f,
+                    y = 0.18f,
+                    width = 0.10f,
+                    height = 0.14f
+                )
+                val updatedList = profiles.toMutableList()
+                updatedList[walkIdx] = walkProf.copy(controls = walkProf.controls + carBtn)
+                profiles = updatedList
+                ProfileStore.save(context, profiles)
+            }
+        }
         if (profiles.none { it.id == "gta-driving" || it.name.equals("GTA Driving", ignoreCase = true) }) {
             val base = profiles.firstOrNull()
             if (base != null && base.controls.isNotEmpty()) {
