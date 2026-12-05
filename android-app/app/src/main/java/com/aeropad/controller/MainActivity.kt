@@ -1448,7 +1448,7 @@ fun AeroPadApp(
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF38BDF8),
                                     onClick = {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://vpiq-demo.vercel.app"))
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://vpiq-official.vercel.app"))
                                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         context.startActivity(intent)
                                     }

@@ -1408,13 +1408,13 @@ if __name__ == "__main__":
     ).pack(side="left")
     _vpiq_link = tk.Label(
         _vpiq_bar,
-        text="Contact & Downloads: vpiq-demo.vercel.app ↗",
+        text="Contact & Downloads: vpiq-official.vercel.app ↗",
         bg="#0B1120",
         fg="#38BDF8",
         cursor="hand2",
         font=("Segoe UI", 9, "underline"),
     )
     _vpiq_link.pack(side="right")
-    _vpiq_link.bind("<Button-1>", lambda _e: webbrowser.open("https://vpiq-demo.vercel.app"))
+    _vpiq_link.bind("<Button-1>", lambda _e: webbrowser.open("https://vpiq-official.vercel.app"))
 
     root.mainloop()
