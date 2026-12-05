@@ -7,8 +7,8 @@ import java.net.URL
 
 object CloudSync {
     // Replace with your Supabase Project URL and anon key
-    private const val SUPABASE_URL = "https://YOUR_PROJECT_ID.supabase.co"
-    private const val SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY"
+    private const val SUPABASE_URL = "https://your-real-project-id.supabase.co"
+    private const val SUPABASE_ANON_KEY = "your-real-anon-key"
 
     data class AuthResult(val ok: Boolean, val userId: String = "", val token: String = "", val error: String = "")
     data class BackupData(val profilesJson: String, val settingsJson: String)

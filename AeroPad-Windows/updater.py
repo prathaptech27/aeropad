@@ -9,7 +9,7 @@ import urllib.request
 import zipfile
 
 GITHUB_REPO = "prathaptech27/aeropad"
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.4.2"
 
 
 def _base_dir():
