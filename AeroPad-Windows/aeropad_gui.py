@@ -1,3 +1,4 @@
+import platform
 import webbrowser
 #!/usr/bin/env python3
 import ctypes
@@ -1389,6 +1390,253 @@ class AeroPadDesktopApp:
         if self.proc and self.proc.poll() is None:
             self.stop_receiver()
         self.root.destroy()
+
+
+
+
+
+
+
+# === VPIQ PREMIUM OLED STUDIO THEME ENGINE ===
+def _apply_vpiq_premium_ui(root):
+    ui_font = "Segoe UI" if platform.system() == "Windows" else "Ubuntu"
+    BG_MAIN   = "#070B14"
+    BG_CARD   = "#111827"
+    BG_INPUT  = "#0B1120"
+    BG_HOVER  = "#1E293B"
+    BORDER    = "#1E293B"
+    CYAN      = "#38BDF8"
+    CYAN_DEEP = "#0284C7"
+    TEXT_PRI  = "#F8FAFC"
+    TEXT_MUT  = "#94A3B8"
+
+    try:
+        root.configure(bg=BG_MAIN)
+        root.title("AeroPad Studio  •  VPIQ")
+    except Exception:
+        pass
+
+    # 1. Configure ttk widgets (clam respects full custom dark styling on Windows & Linux)
+    try:
+        style = ttk.Style(root)
+        if "clam" in style.theme_names():
+            style.theme_use("clam")
+
+        style.configure(".", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
+        style.configure("TFrame", background=BG_MAIN)
+        style.configure("TLabel", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
+        style.configure("TLabelframe", background=BG_CARD, bordercolor=BORDER, relief="solid", borderwidth=1)
+        style.configure("TLabelframe.Label", background=BG_CARD, foreground=CYAN, font=(ui_font, 10, "bold"))
+
+        # High-contrast, unmistakable checkboxes & radio buttons
+        style.configure(
+            "TCheckbutton",
+            background=BG_CARD,
+            foreground=TEXT_PRI,
+            font=(ui_font, 10, "bold"),
+            indicatormargin=5,
+            padding=(6, 4),
+        )
+        style.map(
+            "TCheckbutton",
+            background=[("active", BG_HOVER)],
+            foreground=[("active", "#FFFFFF")],
+            indicatorcolor=[("selected", CYAN), ("!selected", "#1E293B")],
+        )
+        style.configure(
+            "TRadiobutton",
+            background=BG_CARD,
+            foreground=TEXT_PRI,
+            font=(ui_font, 10, "bold"),
+            indicatormargin=5,
+            padding=(6, 4),
+        )
+        style.map(
+            "TRadiobutton",
+            background=[("active", BG_HOVER)],
+            indicatorcolor=[("selected", CYAN), ("!selected", "#1E293B")],
+        )
+
+        # Modern tabs
+        style.configure("TNotebook", background=BG_MAIN, borderwidth=0, tabmargins=[4, 6, 4, 0])
+        style.configure(
+            "TNotebook.Tab",
+            background=BG_CARD,
+            foreground=TEXT_MUT,
+            padding=(14, 7),
+            font=(ui_font, 10, "bold"),
+            borderwidth=0,
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", BG_HOVER), ("active", "#172033")],
+            foreground=[("selected", CYAN), ("active", TEXT_PRI)],
+        )
+
+        # Crisp buttons, comboboxes, entries, and scrollbars
+        style.configure("TButton", background=BG_HOVER, foreground=TEXT_PRI, font=(ui_font, 10, "bold"), padding=(12, 6), borderwidth=0)
+        style.map("TButton", background=[("active", CYAN_DEEP)], foreground=[("active", "#FFFFFF")])
+        style.configure("TCombobox", fieldbackground=BG_INPUT, background=BG_HOVER, foreground=TEXT_PRI, arrowcolor=CYAN, bordercolor=BORDER)
+        style.configure("TEntry", fieldbackground=BG_INPUT, foreground=TEXT_PRI, insertcolor=CYAN, bordercolor=BORDER)
+        style.configure("Vertical.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
+        style.configure("Horizontal.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
+    except Exception:
+        pass
+
+    styled_ids = set()
+    neutral_bgs = {"#0b1120", "#111827", "#1e293b", "#334155", "#0f172a", "#1f2937", "#27272a", "systembuttonface", "#d9d9d9", "gray"}
+
+    def _style_tree(widget):
+        wid = str(widget)
+        if wid not in styled_ids:
+            styled_ids.add(wid)
+            cls = widget.winfo_class()
+            try:
+                if cls in ("Checkbutton", "Radiobutton"):
+                    parent_bg = BG_CARD
+                    try:
+                        parent_bg = widget.master.cget("bg")
+                    except Exception:
+                        pass
+                    widget.configure(
+                        bg=parent_bg,
+                        fg=TEXT_PRI,
+                        activebackground=BG_HOVER,
+                        activeforeground="#FFFFFF",
+                        selectcolor=CYAN_DEEP,
+                        font=(ui_font, 10, "bold"),
+                        cursor="hand2",
+                        highlightthickness=0,
+                        bd=0,
+                        padx=8,
+                        pady=4,
+                    )
+                elif cls == "Button":
+                    cur_bg = str(widget.cget("bg")).lower()
+                    widget.configure(
+                        relief="flat",
+                        bd=0,
+                        cursor="hand2",
+                        activeforeground="#FFFFFF",
+                        highlightthickness=1,
+                        highlightbackground="#263348",
+                        padx=12,
+                        pady=6,
+                    )
+                    if cur_bg in neutral_bgs:
+                        widget.configure(bg="#172033", fg=TEXT_PRI, activebackground=CYAN_DEEP)
+                        def _on_enter(_e, w=widget):
+                            try:
+                                if str(w.cget("bg")).lower() == "#172033":
+                                    w.configure(bg="#253450", highlightbackground=CYAN)
+                            except Exception:
+                                pass
+                        def _on_leave(_e, w=widget):
+                            try:
+                                if str(w.cget("bg")).lower() == "#253450":
+                                    w.configure(bg="#172033", highlightbackground="#263348")
+                            except Exception:
+                                pass
+                        widget.bind("<Enter>", _on_enter, add="+")
+                        widget.bind("<Leave>", _on_leave, add="+")
+                elif cls == "Labelframe":
+                    widget.configure(
+                        bg=BG_CARD,
+                        fg=CYAN,
+                        font=(ui_font, 10, "bold"),
+                        relief="flat",
+                        bd=0,
+                        highlightthickness=1,
+                        highlightbackground=BORDER,
+                        padx=10,
+                        pady=8,
+                    )
+                elif cls in ("Entry", "Spinbox"):
+                    widget.configure(
+                        bg=BG_INPUT,
+                        fg=TEXT_PRI,
+                        insertbackground=CYAN,
+                        relief="flat",
+                        bd=4,
+                        highlightthickness=1,
+                        highlightbackground=BORDER,
+                        highlightcolor=CYAN,
+                        font=(ui_font, 10),
+                    )
+                elif cls in ("Text", "Listbox"):
+                    widget.configure(
+                        bg=BG_INPUT,
+                        fg="#E2E8F0",
+                        selectbackground=CYAN_DEEP,
+                        selectforeground="#FFFFFF",
+                        relief="flat",
+                        bd=6,
+                        highlightthickness=1,
+                        highlightbackground=BORDER,
+                        highlightcolor=CYAN,
+                    )
+                elif cls == "Scale":
+                    widget.configure(
+                        bg=BG_CARD,
+                        fg=TEXT_PRI,
+                        troughcolor=BG_HOVER,
+                        activebackground=CYAN,
+                        highlightthickness=0,
+                        bd=0,
+                        sliderrelief="flat",
+                        cursor="hand2",
+                    )
+                elif cls == "Toplevel":
+                    widget.configure(bg=BG_MAIN)
+            except Exception:
+                pass
+
+        for child in widget.winfo_children():
+            _style_tree(child)
+
+    # Add a sleek VPIQ Premium Header Bar if root uses pack geometry
+    try:
+        kids = root.winfo_children()
+        if kids and kids[0].winfo_manager() == "pack":
+            hdr = tk.Frame(root, bg="#0B1120", height=46, highlightthickness=1, highlightbackground="#1E293B")
+            hdr.pack(side="top", fill="x", padx=12, pady=(10, 6), before=kids[0])
+            tk.Label(
+                hdr,
+                text="  ⚡ AEROPAD STUDIO",
+                bg="#0B1120",
+                fg=TEXT_PRI,
+                font=(ui_font, 12, "bold"),
+            ).pack(side="left", pady=8)
+            tk.Label(
+                hdr,
+                text="VPIQ EDITION  ",
+                bg="#0C4A6E",
+                fg=CYAN,
+                font=(ui_font, 8, "bold"),
+                padx=8,
+                pady=3,
+            ).pack(side="left", padx=8)
+            tk.Label(
+                hdr,
+                text="LOW-LATENCY UDP RECEIVER  ",
+                bg="#0B1120",
+                fg=TEXT_MUT,
+                font=(ui_font, 8, "bold"),
+            ).pack(side="right", padx=8)
+    except Exception:
+        pass
+
+    _style_tree(root)
+
+    # Auto-style any popup windows/dialogs opened later
+    def _watch_popups():
+        try:
+            _style_tree(root)
+            root.after(700, _watch_popups)
+        except Exception:
+            pass
+    root.after(700, _watch_popups)
+# === END VPIQ PREMIUM OLED STUDIO THEME ENGINE ===
 
 
 if __name__ == "__main__":
