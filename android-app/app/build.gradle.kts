@@ -11,8 +11,8 @@ android {
         applicationId = "com.aeropad.controller"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1316
-        versionName = "1.3.16"
+        versionCode = 1317
+        versionName = "1.3.17"
     }
 
     compileOptions {

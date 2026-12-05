@@ -1,12 +1,12 @@
 {
   "id": "gta-driving",
   "name": "GTA Driving",
-  "updated_at": 1796460495397,
+  "updated_at": 1796461049089,
   "motion": {
     "enabled": true,
     "invert": false,
     "deadzone": 0.10000000149011612,
-    "sensitivity": 2.5,
+    "sensitivity": 0.5,
     "negative_key": "KeyA",
     "positive_key": "KeyD",
     "wheel_x": 0.38999998569488525,
