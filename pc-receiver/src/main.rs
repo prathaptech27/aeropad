@@ -319,7 +319,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            let dz = profile.motion.deadzone.clamp(0.02, 0.35);
+                            let dz = profile.motion.deadzone.min(0.02).clamp(0.02, 0.35);
                             let mag = roll.abs();
                             if mag > dz {
                                 if !was_steering_active {

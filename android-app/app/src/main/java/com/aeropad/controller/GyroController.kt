@@ -9,6 +9,7 @@ import android.view.Surface
 import android.view.WindowManager
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sqrt
 
@@ -29,9 +30,9 @@ class GyroController(
     private var filteredDeg = 0f
     private var lastRawDeg = 0f
 
-    // Symmetric steering tuning: 3.5° deadzone around your natural grip, 35° = full lock
-    private val deadzoneDeg = 3.5f
-    private val maxSteerDeg = 35.0f
+    // Tight 1.0° deadzone around your natural 0° grip; 22° = full lock
+    private val deadzoneDeg = 1.0f
+    private val maxSteerDeg = 22.0f
 
     fun start() {
         if (running) return
@@ -71,7 +72,7 @@ class GyroController(
         val ay = event.values[1]
         val az = event.values[2]
 
-        // Pitch-immune steering angle in degrees (unaffected by tilting phone toward/away from face)
+        // Pitch-immune steering angle in degrees
         val perp = sqrt((ax * ax + az * az).toDouble()).coerceAtLeast(0.001)
         var rawDeg = Math.toDegrees(atan2(ay.toDouble(), perp)).toFloat()
         if (isReverseLandscape()) rawDeg = -rawDeg
@@ -85,16 +86,18 @@ class GyroController(
             return
         }
 
-        // Light low-pass filter to remove hand jitter without adding lag
+        // Fast low-pass filter (0.65) for zero-lag response
         val deltaDeg = rawDeg - centerDeg
-        filteredDeg += (deltaDeg - filteredDeg) * 0.45f
+        filteredDeg += (deltaDeg - filteredDeg) * 0.65f
 
         val absDeg = abs(filteredDeg)
         val normalized = if (absDeg <= deadzoneDeg) {
             0f
         } else {
-            val scaled = ((absDeg - deadzoneDeg) / (maxSteerDeg - deadzoneDeg)).coerceIn(0f, 1f)
-            (scaled * sign(filteredDeg) * sensitivity).coerceIn(-1f, 1f)
+            val linear = ((absDeg - deadzoneDeg) / (maxSteerDeg - deadzoneDeg)).coerceIn(0f, 1f)
+            // Concave curve + 0.22 minimum floor so 1.5° immediately triggers steering on PC
+            val boosted = (0.22f + 0.78f * linear.toDouble().pow(0.70).toFloat()).coerceIn(0f, 1f)
+            (boosted * sign(filteredDeg) * sensitivity).coerceIn(-1f, 1f)
         }
 
         onRoll((normalized * 32767f).toInt().toShort())
