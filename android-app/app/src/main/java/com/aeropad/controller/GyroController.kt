@@ -24,7 +24,9 @@ class GyroController(
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     @Volatile var sensitivity: Float = 1.0f
-    @Volatile var maxHoldMs: Long = 3000L // Auto-stop steering after 3 seconds per tilt
+    companion object {
+        @Volatile var maxHoldMs: Long = 1000L // Live tilt hold duration (0 = continuous)
+    }
     @Volatile private var running = false
     @Volatile private var needsCenter = true
 

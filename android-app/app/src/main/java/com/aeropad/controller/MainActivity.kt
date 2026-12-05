@@ -318,6 +318,10 @@ fun AeroPadApp(
     val prefs = remember { context.getSharedPreferences("aeropad_prefs", Context.MODE_PRIVATE) }
     var lookSensitivity by remember { mutableStateOf(prefs.getFloat("look_sens", 0.40f)) }
     var showLookSensPanel by remember { mutableStateOf(false) }
+    var tiltHoldMs by remember { mutableStateOf(prefs.getLong("tilt_hold_ms", 1000L)) }
+    LaunchedEffect(tiltHoldMs) {
+        GyroController.maxHoldMs = tiltHoldMs
+    }
     var autoSwitchDriving by remember { mutableStateOf(prefs.getBoolean("auto_switch_driving", false)) }
     var lastWalkIndex by remember { mutableStateOf(0) }
     var lastCarSwitchMs by remember { mutableStateOf(0L) }
@@ -818,6 +822,31 @@ fun AeroPadApp(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+
+                if (activeProfile.motion.enabled) {
+                    val holdOptions = listOf(300L, 500L, 1000L, 2000L, 3000L, 4000L, 0L)
+                    val holdLabel = when (tiltHoldMs) {
+                        0L -> "HOLD ∞"
+                        in 1L..999L -> "HOLD 0.${tiltHoldMs / 100}s"
+                        else -> "HOLD ${tiltHoldMs / 1000}s"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x3310B981))
+                            .border(1.dp, Color(0x9910B981), RoundedCornerShape(12.dp))
+                            .clickable {
+                                val curIdx = holdOptions.indexOf(tiltHoldMs)
+                                val nextMs = holdOptions[(curIdx + 1) % holdOptions.size]
+                                tiltHoldMs = nextMs
+                                GyroController.maxHoldMs = nextMs
+                                prefs.edit().putLong("tilt_hold_ms", nextMs).apply()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(holdLabel, color = Color(0xFF6EE7B7), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 

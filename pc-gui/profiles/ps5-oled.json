@@ -1,9 +1,9 @@
 {
   "id": "ps5-oled",
   "name": "PS5 - OLED",
-  "updated_at": 1796461543762,
+  "updated_at": 1796464713913,
   "motion": {
-    "enabled": true,
+    "enabled": false,
     "invert": false,
     "deadzone": 0.11999999731779099,
     "sensitivity": 0.5,
@@ -131,8 +131,8 @@
     {
       "id": "tri",
       "bit_index": 9,
-      "label": "Q",
-      "key": "KeyQ",
+      "label": "SHIFT",
+      "key": "ShiftLeft",
       "x": 0.6854501366615295,
       "y": 0.5075668692588806,
       "width": 0.07500000298023224,
