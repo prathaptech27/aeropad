@@ -296,6 +296,7 @@ fun AeroPadApp(
     var showLookSensPanel by remember { mutableStateOf(false) }
     var autoSwitchDriving by remember { mutableStateOf(prefs.getBoolean("auto_switch_driving", false)) }
     var lastWalkIndex by remember { mutableStateOf(0) }
+    var lastCarSwitchMs by remember { mutableStateOf(0L) }
     var typedHistory by remember {
         val raw = prefs.getString("typed_history", "") ?: ""
         mutableStateOf(raw.split("\n").filter { it.isNotBlank() })
@@ -663,7 +664,9 @@ fun AeroPadApp(
                     selected = editMode && selectedItemId == btn.id,
                     onPressChange = { pressed ->
                         onButtonChange(btn.bitIndex, pressed)
-                        if (!pressed && autoSwitchDriving && btn.key.equals("KeyF", ignoreCase = true)) {
+                        val nowMs = System.currentTimeMillis()
+                        if (!pressed && autoSwitchDriving && btn.key.equals("KeyF", ignoreCase = true) && nowMs - lastCarSwitchMs > 1000L) {
+                            lastCarSwitchMs = nowMs
                             val drivingIdx = profiles.indexOfFirst {
                                 it.id == "gta-driving" || it.name.equals("GTA Driving", ignoreCase = true)
                             }
@@ -747,21 +750,44 @@ fun AeroPadApp(
                 }
 
                 if (profiles.size > 1) {
+                    val drivingIdx = profiles.indexOfFirst {
+                        it.id == "gta-driving" || it.name.equals("GTA Driving", ignoreCase = true)
+                    }
+                    val isDriving = drivingIdx != -1 && activeIndex == drivingIdx
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x3338BDF8))
-                            .border(1.dp, Color(0x9938BDF8), RoundedCornerShape(12.dp))
+                            .background(if (isDriving) Color(0x33F59E0B) else Color(0x3338BDF8))
+                            .border(1.dp, if (isDriving) Color(0x99F59E0B) else Color(0x9938BDF8), RoundedCornerShape(12.dp))
                             .clickable {
-                                val nextIdx = (activeIndex + 1) % profiles.size
-                                activeIndex = nextIdx
+                                val targetIdx = if (drivingIdx != -1) {
+                                    if (isDriving) {
+                                        if (lastWalkIndex in profiles.indices && lastWalkIndex != drivingIdx) lastWalkIndex
+                                        else profiles.indices.firstOrNull { it != drivingIdx } ?: 0
+                                    } else {
+                                        lastWalkIndex = activeIndex
+                                        drivingIdx
+                                    }
+                                } else {
+                                    (activeIndex + 1) % profiles.size
+                                }
+                                activeIndex = targetIdx
                                 selectedItemId = null
-                                if (connected) onSyncProfile(ipText.trim(), profiles[nextIdx])
+                                if (connected) onSyncProfile(ipText.trim(), profiles[targetIdx])
                             }
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
-                        val shortName = activeProfile.name.take(10).uppercase()
-                        Text("⇄ $shortName", color = Color(0xFF7DD3FC), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        val pillLabel = if (drivingIdx != -1) {
+                            if (isDriving) "🚶 WALK" else "🚗 CAR"
+                        } else {
+                            "⇄ ${activeProfile.name.take(10).uppercase()}"
+                        }
+                        Text(
+                            pillLabel,
+                            color = if (isDriving) Color(0xFFFCD34D) else Color(0xFF7DD3FC),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
