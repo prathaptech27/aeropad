@@ -6,6 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import org.json.JSONObject
+import java.io.File
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -337,6 +342,54 @@ fun AeroPadApp(
     var showSensPanel by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var loggedInEmail by remember { mutableStateOf(prefs.getString("acct_email", "") ?: "") }
+    var loggedInUserId by remember { mutableStateOf(prefs.getString("acct_uid", "") ?: "") }
+    var loggedInToken by remember { mutableStateOf(prefs.getString("acct_token", "") ?: "") }
+    var authEmail by remember { mutableStateOf("") }
+    var authPassword by remember { mutableStateOf("") }
+    var authStatus by remember { mutableStateOf("") }
+    var authBusy by remember { mutableStateOf(false) }
+
+    fun packSettingsJson(): String {
+        return JSONObject()
+            .put("look_sens", lookSensitivity.toDouble())
+            .put("tilt_hold_ms", tiltHoldMs)
+            .put("auto_switch_driving", autoSwitchDriving)
+            .put("typed_history", typedHistory.joinToString("\n"))
+            .toString()
+    }
+
+    fun applySettingsJson(raw: String) {
+        try {
+            val obj = JSONObject(raw)
+            lookSensitivity = obj.optDouble("look_sens", 0.40).toFloat()
+            tiltHoldMs = obj.optLong("tilt_hold_ms", 1000L)
+            autoSwitchDriving = obj.optBoolean("auto_switch_driving", false)
+            val hist = obj.optString("typed_history", "").split("\n").filter { it.isNotBlank() }
+            typedHistory = hist
+            prefs.edit()
+                .putFloat("look_sens", lookSensitivity)
+                .putLong("tilt_hold_ms", tiltHoldMs)
+                .putBoolean("auto_switch_driving", autoSwitchDriving)
+                .putString("typed_history", hist.joinToString("\n"))
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    fun readLocalProfilesRaw(): String {
+        val f = File(context.filesDir, "profiles.json")
+        return if (f.exists()) f.readText() else "[]"
+    }
+
+    fun writeLocalProfilesRaw(raw: String) {
+        if (raw.isNotBlank() && raw != "[]") {
+            File(context.filesDir, "profiles.json").writeText(raw)
+            profiles = ProfileStore.load(context)
+            activeIndex = 0
+        }
+    }
+
     var activeTutorialKey by remember { mutableStateOf<String?>(null) }
     fun triggerTutorialIfNew(key: String) {
         if (!prefs.getBoolean("tut_done_$key", false) && !prefs.getBoolean("tut_skip_all", false)) {
@@ -1381,6 +1434,27 @@ fun AeroPadApp(
                                 )
 
                                 HudChipButton(
+                                    text = if (loggedInEmail.isNotEmpty()) "ACCOUNT: ${loggedInEmail.substringBefore("@").take(10).uppercase()}" else "LOGIN / CLOUD SYNC",
+                                    bg = if (loggedInEmail.isNotEmpty()) Color(0xFF0C4A6E) else Color(0xFF312E81),
+                                    border = if (loggedInEmail.isNotEmpty()) Color(0xFF38BDF8) else Color(0xFF818CF8),
+                                    onClick = {
+                                        authStatus = ""
+                                        showAccountDialog = true
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = "CONTACT VPIQ",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF38BDF8),
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://vpiq-demo.vercel.app"))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                )
+
+                                HudChipButton(
                                     text = "WI-FI SETTINGS",
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF475569),
@@ -1831,6 +1905,222 @@ fun AeroPadApp(
                 dismissButton = {
                     TextButton(onClick = { skipAllTutorials() }) {
                         Text("Skip All", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        // User-Isolated Account & Cloud Sync Portal
+        if (showAccountDialog) {
+            val mainHandler = remember { Handler(Looper.getMainLooper()) }
+            AlertDialog(
+                onDismissRequest = { if (!authBusy) showAccountDialog = false },
+                containerColor = Color(0xFF0B1120),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = {
+                    Text(
+                        if (loggedInEmail.isEmpty()) "AeroPad Cloud Account" else "Cloud Sync — VPIQ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (loggedInEmail.isEmpty()) {
+                            Text(
+                                "Sign in with Email & Password to save or restore your personal profiles and settings. Remember your password—there is no password recovery.",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                            OutlinedTextField(
+                                value = authEmail,
+                                onValueChange = { authEmail = it },
+                                singleLine = true,
+                                label = { Text("Email") },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFF38BDF8),
+                                    unfocusedBorderColor = Color(0xFF334155),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                )
+                            )
+                            OutlinedTextField(
+                                value = authPassword,
+                                onValueChange = { authPassword = it },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                label = { Text("Password (min 6 chars)") },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFF38BDF8),
+                                    unfocusedBorderColor = Color(0xFF334155),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                )
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !authBusy && authEmail.contains("@") && authPassword.length >= 6,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                    onClick = {
+                                        authBusy = true
+                                        authStatus = "Signing in..."
+                                        val em = authEmail.trim()
+                                        val pw = authPassword
+                                        Thread {
+                                            val res = CloudSync.signIn(em, pw)
+                                            if (res.ok) {
+                                                val backup = CloudSync.pullBackup(res.userId, res.token)
+                                                mainHandler.post {
+                                                    loggedInEmail = em
+                                                    loggedInUserId = res.userId
+                                                    loggedInToken = res.token
+                                                    prefs.edit()
+                                                        .putString("acct_email", em)
+                                                        .putString("acct_uid", res.userId)
+                                                        .putString("acct_token", res.token)
+                                                        .apply()
+                                                    if (backup != null) {
+                                                        writeLocalProfilesRaw(backup.profilesJson)
+                                                        applySettingsJson(backup.settingsJson)
+                                                        authStatus = "Logged in & restored your cloud backup!"
+                                                    } else {
+                                                        authStatus = "Logged in! Tap Backup to save your setup."
+                                                    }
+                                                    authPassword = ""
+                                                    authBusy = false
+                                                }
+                                            } else {
+                                                mainHandler.post {
+                                                    authStatus = res.error
+                                                    authBusy = false
+                                                }
+                                            }
+                                        }.start()
+                                    }
+                                ) { Text("Log In") }
+
+                                Button(
+                                    enabled = !authBusy && authEmail.contains("@") && authPassword.length >= 6,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                    onClick = {
+                                        authBusy = true
+                                        authStatus = "Creating isolated account..."
+                                        val em = authEmail.trim()
+                                        val pw = authPassword
+                                        val pRaw = readLocalProfilesRaw()
+                                        val sRaw = packSettingsJson()
+                                        Thread {
+                                            val res = CloudSync.signUp(em, pw)
+                                            if (res.ok) {
+                                                CloudSync.pushBackup(res.userId, res.token, pRaw, sRaw)
+                                                mainHandler.post {
+                                                    loggedInEmail = em
+                                                    loggedInUserId = res.userId
+                                                    loggedInToken = res.token
+                                                    prefs.edit()
+                                                        .putString("acct_email", em)
+                                                        .putString("acct_uid", res.userId)
+                                                        .putString("acct_token", res.token)
+                                                        .apply()
+                                                    authPassword = ""
+                                                    authStatus = "Account created & current setup backed up!"
+                                                    authBusy = false
+                                                }
+                                            } else {
+                                                mainHandler.post {
+                                                    authStatus = res.error
+                                                    authBusy = false
+                                                }
+                                            }
+                                        }.start()
+                                    }
+                                ) { Text("Create Account") }
+                            }
+                        } else {
+                            Text("Signed in as: $loggedInEmail", color = Color(0xFF38BDF8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !authBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                    onClick = {
+                                        authBusy = true
+                                        authStatus = "Backing up..."
+                                        val uid = loggedInUserId
+                                        val tok = loggedInToken
+                                        val pRaw = readLocalProfilesRaw()
+                                        val sRaw = packSettingsJson()
+                                        Thread {
+                                            val ok = CloudSync.pushBackup(uid, tok, pRaw, sRaw)
+                                            mainHandler.post {
+                                                authStatus = if (ok) "Backup saved to cloud!" else "Backup failed (check internet)."
+                                                authBusy = false
+                                            }
+                                        }.start()
+                                    }
+                                ) { Text("Backup Now") }
+
+                                Button(
+                                    enabled = !authBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                    onClick = {
+                                        authBusy = true
+                                        authStatus = "Restoring..."
+                                        val uid = loggedInUserId
+                                        val tok = loggedInToken
+                                        Thread {
+                                            val backup = CloudSync.pullBackup(uid, tok)
+                                            mainHandler.post {
+                                                if (backup != null) {
+                                                    writeLocalProfilesRaw(backup.profilesJson)
+                                                    applySettingsJson(backup.settingsJson)
+                                                    authStatus = "Restored your cloud profiles & settings!"
+                                                } else {
+                                                    authStatus = "No cloud backup found yet."
+                                                }
+                                                authBusy = false
+                                            }
+                                        }.start()
+                                    }
+                                ) { Text("Restore") }
+                            }
+
+                            Button(
+                                enabled = !authBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
+                                onClick = {
+                                    // Strict user isolation: wipe local prefs & custom profiles on logout
+                                    prefs.edit().clear().apply()
+                                    File(context.filesDir, "profiles.json").delete()
+                                    loggedInEmail = ""
+                                    loggedInUserId = ""
+                                    loggedInToken = ""
+                                    lookSensitivity = 0.40f
+                                    tiltHoldMs = 1000L
+                                    autoSwitchDriving = false
+                                    typedHistory = emptyList()
+                                    profiles = ProfileStore.load(context)
+                                    activeIndex = 0
+                                    authStatus = "Logged out & local data wiped cleanly."
+                                }
+                            ) { Text("Log Out & Wipe Local Data") }
+                        }
+
+                        if (authStatus.isNotEmpty()) {
+                            Text(authStatus, color = Color(0xFFFCD34D), fontSize = 12.sp)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(enabled = !authBusy, onClick = { showAccountDialog = false }) {
+                        Text("Close", color = Color(0xFF94A3B8))
                     }
                 }
             )

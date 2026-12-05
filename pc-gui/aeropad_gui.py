@@ -1,3 +1,4 @@
+import webbrowser
 #!/usr/bin/env python3
 import ctypes
 import glob
@@ -33,8 +34,8 @@ BG_DEEP = "#04070E"
 BG_HEADER = "#0A101E"
 BG_PANEL = "#0D1424"
 BG_BAR = "#111A2E"
-BG_INPUT = "#1E293B"
-BORDER_SUBTLE = "#1E293B"
+BG_INPUT = "#111827"
+BORDER_SUBTLE = "#111827"
 ACCENT_CYAN = "#38BDF8"
 ACCENT_INDIGO = "#6366F1"
 ACCENT_PURPLE = "#A855F7"
@@ -304,9 +305,9 @@ class AeroPadDesktopApp:
             background=BG_INPUT,
             foreground=TEXT_MAIN,
             arrowcolor=ACCENT_CYAN,
-            bordercolor="#334155",
-            lightcolor="#334155",
-            darkcolor="#334155",
+            bordercolor="#1E293B",
+            lightcolor="#1E293B",
+            darkcolor="#1E293B",
             padding=4,
         )
         style.map(
@@ -346,7 +347,7 @@ class AeroPadDesktopApp:
             c.setdefault("shape", "circle" if c.get("id") in ("tri", "sqr", "cir", "crs") else "rect")
         return base
 
-    def _btn(self, parent, text, cmd, bg=BG_INPUT, fg=TEXT_MAIN, border="#334155", padx=11, pady=5, bold=True):
+    def _btn(self, parent, text, cmd, bg=BG_INPUT, fg=TEXT_MAIN, border="#1E293B", padx=11, pady=5, bold=True):
         return tk.Button(
             parent, text=text, command=cmd, bg=bg, fg=fg,
             activebackground=bg, activeforeground=fg,
@@ -500,7 +501,7 @@ class AeroPadDesktopApp:
         self.switch_tab("PROFILES")
 
         # 4. Full-Width Edge-to-Edge OLED Controller Canvas
-        canvas_wrap = tk.Frame(self.root, bg="#1E293B", padx=1, pady=1)
+        canvas_wrap = tk.Frame(self.root, bg="#111827", padx=1, pady=1)
         canvas_wrap.pack(fill="both", expand=True, padx=10, pady=(0, 6))
 
         self.canvas = tk.Canvas(canvas_wrap, bg="#040812", highlightthickness=0, cursor="hand2")
@@ -639,7 +640,7 @@ class AeroPadDesktopApp:
         ).pack(side="right")
         tk.Button(
             bar, text="Later", command=pop.destroy,
-            bg="#1E293B", fg="#94A3B8", activebackground="#334155", activeforeground="white",
+            bg="#111827", fg="#94A3B8", activebackground="#1E293B", activeforeground="white",
             relief="flat", bd=0, padx=14, pady=7, font=("Segoe UI", 9, "bold"), cursor="hand2"
         ).pack(side="right", padx=(0, 8))
 
@@ -658,7 +659,7 @@ class AeroPadDesktopApp:
     def _show_latest_button(self, notify=False):
         self.update_btn.configure(
             text=f"LATEST v{updater.APP_VERSION}",
-            bg=BG_PANEL, fg=TEXT_SUB, highlightbackground="#334155", state="normal"
+            bg=BG_PANEL, fg=TEXT_SUB, highlightbackground="#1E293B", state="normal"
         )
         self.connect_upd_btn.configure(
             text=f"CHECK FOR UPDATES (v{updater.APP_VERSION})",
@@ -942,12 +943,12 @@ class AeroPadDesktopApp:
         is_sel = self.selected == ("wheel", "motion")
 
         pad = 4
-        c.create_oval(x1 + pad, y1 + pad, x1 + diam - pad, y1 + diam - pad, outline="#1E293B", width=3)
+        c.create_oval(x1 + pad, y1 + pad, x1 + diam - pad, y1 + diam - pad, outline="#111827", width=3)
         c.create_arc(x1 + pad, y1 + pad, x1 + diam - pad, y1 + diam - pad, start=45, extent=90, style="arc", outline=ACCENT_AMBER if is_sel else ACCENT_CYAN, width=3.5)
-        c.create_oval(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, outline="#1E293B", width=13)
+        c.create_oval(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, outline="#111827", width=13)
         c.create_oval(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, outline=ACCENT_AMBER if is_sel else ACCENT_CYAN, width=2)
-        c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=150, extent=60, style="arc", outline="#334155", width=16)
-        c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=-30, extent=60, style="arc", outline="#334155", width=16)
+        c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=150, extent=60, style="arc", outline="#1E293B", width=16)
+        c.create_arc(cx - rim_r, cy - rim_r, cx + rim_r, cy + rim_r, start=-30, extent=60, style="arc", outline="#1E293B", width=16)
         c.create_line(cx, cy - rim_r - 6, cx, cy - rim_r + 7, fill="#EF4444", width=6, capstyle="round")
         c.create_line(cx - rim_r + 7, cy, cx + rim_r - 7, cy, fill="#64748B", width=7, capstyle="round")
         c.create_line(cx, cy, cx, cy + rim_r - 7, fill="#64748B", width=7, capstyle="round")
@@ -969,7 +970,7 @@ class AeroPadDesktopApp:
             c.create_line(0, gy, w, gy, fill="#0A1324")
 
         c.create_text(w / 2, h / 2 - 12, text="AEROPAD", fill="#131D33", font=("Segoe UI", 28, "bold"))
-        c.create_text(w / 2, h / 2 + 16, text=self.profile.get("name", "").upper(), fill="#334155", font=("Segoe UI", 9, "bold"))
+        c.create_text(w / 2, h / 2 + 16, text=self.profile.get("name", "").upper(), fill="#1E293B", font=("Segoe UI", 9, "bold"))
 
         self._draw_steering_wheel(c, w, h)
 
@@ -1394,4 +1395,26 @@ if __name__ == "__main__":
     enable_windows_dpi_awareness()
     root = tk.Tk()
     app = AeroPadDesktopApp(root)
+
+    # VPIQ Branded OLED Contact Footer
+    _vpiq_bar = tk.Frame(root, bg="#0B1120", height=28)
+    _vpiq_bar.pack(side="bottom", fill="x", padx=12, pady=(0, 6))
+    tk.Label(
+        _vpiq_bar,
+        text="AeroPad Studio  •  Powered by VPIQ",
+        bg="#0B1120",
+        fg="#64748B",
+        font=("Segoe UI", 9, "bold"),
+    ).pack(side="left")
+    _vpiq_link = tk.Label(
+        _vpiq_bar,
+        text="Contact & Downloads: vpiq-demo.vercel.app ↗",
+        bg="#0B1120",
+        fg="#38BDF8",
+        cursor="hand2",
+        font=("Segoe UI", 9, "underline"),
+    )
+    _vpiq_link.pack(side="right")
+    _vpiq_link.bind("<Button-1>", lambda _e: webbrowser.open("https://vpiq-demo.vercel.app"))
+
     root.mainloop()
