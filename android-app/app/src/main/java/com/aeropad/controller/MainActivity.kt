@@ -450,7 +450,11 @@ fun AeroPadApp(
     LaunchedEffect(Unit) {
         onRegisterConnectionLost {
             if (connected) {
-                connError = "WAITING FOR PC RECEIVER..."
+                ProfileSync.stopPollingPc()
+                onDisconnect()
+                connected = false
+                connError = "PC RECEIVER STOPPED"
+                showMenu = true
             }
         }
         runScan()
