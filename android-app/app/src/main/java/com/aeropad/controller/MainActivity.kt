@@ -337,6 +337,28 @@ fun AeroPadApp(
     var showSensPanel by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
+    var activeTutorialKey by remember { mutableStateOf<String?>(null) }
+    fun triggerTutorialIfNew(key: String) {
+        if (!prefs.getBoolean("tut_done_$key", false) && !prefs.getBoolean("tut_skip_all", false)) {
+            activeTutorialKey = key
+        }
+    }
+    fun markTutorialDone(key: String) {
+        prefs.edit().putBoolean("tut_done_$key", true).apply()
+        if (activeTutorialKey == key) activeTutorialKey = null
+    }
+    fun skipAllTutorials() {
+        prefs.edit().putBoolean("tut_skip_all", true).apply()
+        activeTutorialKey = null
+    }
+
+    // Trigger Gameplay HUD tutorial once on first launch
+    LaunchedEffect(showMenu) {
+        if (!showMenu) {
+            triggerTutorialIfNew("GAMEPLAY")
+        }
+    }
+
     LaunchedEffect(activeIndex) {
         if (activeProfile.motion.enabled) {
             onRecenter()
@@ -1341,6 +1363,24 @@ fun AeroPadApp(
                                 )
 
                                 HudChipButton(
+                                    text = "RESET TUTORIALS",
+                                    bg = Color(0xFF1E293B),
+                                    border = Color(0xFF64748B),
+                                    onClick = {
+                                        prefs.edit()
+                                            .putBoolean("tut_skip_all", false)
+                                            .remove("tut_done_GAMEPLAY")
+                                            .remove("tut_done_CONNECT")
+                                            .remove("tut_done_PROFILES")
+                                            .remove("tut_done_SETTINGS")
+                                            .remove("tut_done_ADVANCED")
+                                            .remove("tut_done_LAYOUT")
+                                            .apply()
+                                        activeTutorialKey = "ADVANCED"
+                                    }
+                                )
+
+                                HudChipButton(
                                     text = "WI-FI SETTINGS",
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF475569),
@@ -1724,6 +1764,73 @@ fun AeroPadApp(
                 dismissButton = {
                     TextButton(onClick = { showPresetsDialog = false }) {
                         Text("Close", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        // One-Time Contextual Tutorial Popup
+        if (activeTutorialKey != null) {
+            val tKey = activeTutorialKey!!
+            val (tTitle, tBody) = when (tKey) {
+                "GAMEPLAY" -> "Gameplay HUD Quick Guide" to (
+                    "• Empty Space: Swipe anywhere on empty screen to look 360°.\n" +
+                    "• 360° % Pill: Tap to adjust camera look sensitivity.\n" +
+                    "• 🚗 CAR / 🚶 WALK: One-tap switch between Walking and GTA Driving.\n" +
+                    "• HOLD Pill (Driving): Tap to set tilt-steer pulse time (0.3s–4s or ∞).\n" +
+                    "• ⌨ TYPE: Send words or GTA cheat codes to your PC (scrollable history)."
+                )
+                "CONNECT" -> "Connect to Your PC" to (
+                    "• Start AeroPad Receiver on your Windows or Linux PC first.\n" +
+                    "• Make sure your phone and PC are on the same Wi-Fi or Hotspot.\n" +
+                    "• Tap SCAN to auto-find your PC, or enter the PC IP shown in AeroPad Studio.\n" +
+                    "• Tap CONNECT to start playing."
+                )
+                "PROFILES" -> "Profiles & Presets" to (
+                    "• Tap any profile chip to switch layouts and sync keys to your PC.\n" +
+                    "• Tap PRESETS to load ready-made templates (GTA Walking, GTA Driving, FPS, Racing).\n" +
+                    "• Tap + NEW to create a custom profile from scratch."
+                )
+                "SETTINGS" -> "Controller Settings" to (
+                    "• Adjust motion/tilt steering sensitivity and deadzone.\n" +
+                    "• Toggle virtual sticks or motion steering per profile."
+                )
+                "ADVANCED" -> "Advanced Options" to (
+                    "• DISABLE BATTERY OPT: Prevents Android from pausing AeroPad in the background.\n" +
+                    "• AUTO CAR SWITCH (F): Automatically flips between Walking & GTA Driving when you tap CAR F (Enter stays strictly for menus/buying)."
+                )
+                else -> "Edit Layout Mode" to (
+                    "• Drag any button to reposition it on screen.\n" +
+                    "• Tap a button to change its label, PC key binding, or size.\n" +
+                    "• Exit Edit Layout when finished to save and sync to your PC."
+                )
+            }
+
+            AlertDialog(
+                onDismissRequest = { markTutorialDone(tKey) },
+                containerColor = Color(0xFF0F172A),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = { Text(tTitle, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(tBody, color = Color(0xFFE2E8F0), fontSize = 13.sp, lineHeight = 19.sp)
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        onClick = { markTutorialDone(tKey) }
+                    ) { Text("Got it") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { skipAllTutorials() }) {
+                        Text("Skip All", color = Color(0xFF94A3B8))
                     }
                 }
             )

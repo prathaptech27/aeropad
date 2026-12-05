@@ -1,12 +1,12 @@
 {
   "id": "car-steering",
   "name": "Car Steering Wheel",
-  "updated_at": 1796460899354,
+  "updated_at": 1796465407142,
   "motion": {
     "enabled": true,
     "invert": false,
     "deadzone": 0.10000000149011612,
-    "sensitivity": 0.5,
+    "sensitivity": 1,
     "negative_key": "KeyA",
     "positive_key": "KeyD",
     "wheel_x": 0.38999998569488525,

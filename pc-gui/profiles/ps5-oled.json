@@ -1,7 +1,7 @@
 {
   "id": "ps5-oled",
   "name": "PS5 - OLED",
-  "updated_at": 1796464713913,
+  "updated_at": 1796466049440,
   "motion": {
     "enabled": false,
     "invert": false,
@@ -131,8 +131,8 @@
     {
       "id": "tri",
       "bit_index": 9,
-      "label": "SHIFT",
-      "key": "ShiftLeft",
+      "label": "SHIFT+W",
+      "key": "ShiftLeft+KeyW",
       "x": 0.6854501366615295,
       "y": 0.5075668692588806,
       "width": 0.07500000298023224,
@@ -143,8 +143,8 @@
     {
       "id": "sqr",
       "bit_index": 10,
-      "label": "T",
-      "key": "KeyT",
+      "label": "Q",
+      "key": "KeyQ",
       "x": 0.6810802221298218,
       "y": 0.7504938244819641,
       "width": 0.07500000298023224,
