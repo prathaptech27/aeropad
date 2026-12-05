@@ -250,6 +250,33 @@ fun AeroPadApp(
     val context = LocalContext.current
     var profiles by remember { mutableStateOf(ProfileStore.load(context)) }
     var activeIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        if (profiles.none { it.id == "gta-driving" || it.name.equals("GTA Driving", ignoreCase = true) }) {
+            val base = profiles.firstOrNull()
+            if (base != null && base.controls.isNotEmpty()) {
+                val c0 = base.controls.first()
+                val driving = base.copy(
+                    id = "gta-driving",
+                    name = "GTA Driving",
+                    motion = base.motion.copy(enabled = true),
+                    leftStick = base.leftStick.copy(enabled = false),
+                    rightStick = base.rightStick.copy(enabled = false),
+                    controls = listOf(
+                        c0.copy(id = "gas", label = "GAS", key = "KeyW", bitIndex = 0, x = 0.84f, y = 0.56f, width = 0.13f, height = 0.34f),
+                        c0.copy(id = "brake", label = "BRAKE", key = "KeyS", bitIndex = 1, x = 0.03f, y = 0.56f, width = 0.13f, height = 0.34f),
+                        c0.copy(id = "handbrake", label = "DRIFT", key = "Space", bitIndex = 2, x = 0.69f, y = 0.72f, width = 0.12f, height = 0.18f),
+                        c0.copy(id = "exit_car", label = "EXIT F", key = "KeyF", bitIndex = 3, x = 0.04f, y = 0.18f, width = 0.10f, height = 0.14f),
+                        c0.copy(id = "horn", label = "HORN", key = "KeyE", bitIndex = 4, x = 0.17f, y = 0.74f, width = 0.10f, height = 0.15f),
+                        c0.copy(id = "cam", label = "CAM V", key = "KeyV", bitIndex = 5, x = 0.86f, y = 0.18f, width = 0.10f, height = 0.14f),
+                        c0.copy(id = "look_back", label = "REAR C", key = "KeyC", bitIndex = 6, x = 0.74f, y = 0.18f, width = 0.10f, height = 0.14f),
+                        c0.copy(id = "boost", label = "NITRO", key = "ShiftLeft", bitIndex = 7, x = 0.69f, y = 0.52f, width = 0.12f, height = 0.16f)
+                    )
+                )
+                profiles = profiles + driving
+                ProfileStore.save(context, profiles)
+            }
+        }
+    }
     val activeProfile = profiles.getOrElse(activeIndex) { profiles.first() }
     val latestProfile by rememberUpdatedState(activeProfile)
     val latestProfiles by rememberUpdatedState(profiles)
@@ -267,6 +294,8 @@ fun AeroPadApp(
     val prefs = remember { context.getSharedPreferences("aeropad_prefs", Context.MODE_PRIVATE) }
     var lookSensitivity by remember { mutableStateOf(prefs.getFloat("look_sens", 0.40f)) }
     var showLookSensPanel by remember { mutableStateOf(false) }
+    var autoSwitchDriving by remember { mutableStateOf(prefs.getBoolean("auto_switch_driving", false)) }
+    var lastWalkIndex by remember { mutableStateOf(0) }
     var typedHistory by remember {
         val raw = prefs.getString("typed_history", "") ?: ""
         mutableStateOf(raw.split("\n").filter { it.isNotBlank() })
@@ -632,7 +661,26 @@ fun AeroPadApp(
                     maxHeightDp = maxHeight,
                     editMode = editMode,
                     selected = editMode && selectedItemId == btn.id,
-                    onPressChange = { pressed -> onButtonChange(btn.bitIndex, pressed) },
+                    onPressChange = { pressed ->
+                        onButtonChange(btn.bitIndex, pressed)
+                        if (!pressed && autoSwitchDriving && btn.key.equals("KeyF", ignoreCase = true)) {
+                            val drivingIdx = profiles.indexOfFirst {
+                                it.id == "gta-driving" || it.name.equals("GTA Driving", ignoreCase = true)
+                            }
+                            if (drivingIdx != -1 && profiles.size > 1) {
+                                val targetIdx = if (activeIndex == drivingIdx) {
+                                    if (lastWalkIndex in profiles.indices && lastWalkIndex != drivingIdx) lastWalkIndex
+                                    else profiles.indices.firstOrNull { it != drivingIdx } ?: 0
+                                } else {
+                                    lastWalkIndex = activeIndex
+                                    drivingIdx
+                                }
+                                activeIndex = targetIdx
+                                selectedItemId = null
+                                if (connected) onSyncProfile(ipText.trim(), profiles[targetIdx])
+                            }
+                        }
+                    },
                     onDrag = { nx, ny ->
                         updateActiveProfile(pushToPc = false) { prof ->
                             prof.copy(controls = prof.controls.map {
@@ -1188,6 +1236,16 @@ fun AeroPadApp(
                                             Uri.parse("package:${context.packageName}")
                                         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         context.startActivity(intent)
+                                    }
+                                )
+
+                                HudChipButton(
+                                    text = if (autoSwitchDriving) "AUTO CAR SWITCH (F): ON" else "AUTO CAR SWITCH (F): OFF",
+                                    bg = if (autoSwitchDriving) Color(0xFF14532D) else Color(0xFF1E293B),
+                                    border = if (autoSwitchDriving) Color(0xFF4ADE80) else Color(0xFF475569),
+                                    onClick = {
+                                        autoSwitchDriving = !autoSwitchDriving
+                                        prefs.edit().putBoolean("auto_switch_driving", autoSwitchDriving).apply()
                                     }
                                 )
 

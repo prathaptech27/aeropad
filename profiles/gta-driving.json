@@ -1,0 +1,136 @@
+{
+  "id": "gta-driving",
+  "name": "GTA Driving",
+  "motion": {
+    "enabled": true,
+    "invert": false,
+    "deadzone": 0.08,
+    "negative_key": "KeyA",
+    "positive_key": "KeyD",
+    "sensitivity": 1.0
+  },
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.6498950131233597,
+    "y": 0.1675822056259355,
+    "size": 0.14499999999999996,
+    "deadzone": 0.15,
+    "sensitivity": 3.0
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "x": 0.07902887139107616,
+    "y": 0.615938864628821,
+    "size": 0.13499999999999995,
+    "deadzone": 0.12,
+    "sensitivity": 3.0
+  },
+  "controls": [
+    {
+      "id": "gas",
+      "bit_index": 0,
+      "label": "GAS",
+      "key": "KeyW",
+      "x": 0.84,
+      "y": 0.56,
+      "width": 0.13,
+      "height": 0.34,
+      "color": "#22C55E",
+      "shape": "rect",
+      "bitIndex": 0
+    },
+    {
+      "id": "brake",
+      "bit_index": 0,
+      "label": "BRAKE",
+      "key": "KeyS",
+      "x": 0.03,
+      "y": 0.56,
+      "width": 0.13,
+      "height": 0.34,
+      "color": "#EF4444",
+      "shape": "rect",
+      "bitIndex": 1
+    },
+    {
+      "id": "handbrake",
+      "bit_index": 0,
+      "label": "DRIFT",
+      "key": "Space",
+      "x": 0.69,
+      "y": 0.72,
+      "width": 0.12,
+      "height": 0.18,
+      "color": "#F59E0B",
+      "shape": "rect",
+      "bitIndex": 2
+    },
+    {
+      "id": "exit_car",
+      "bit_index": 0,
+      "label": "EXIT F",
+      "key": "KeyF",
+      "x": 0.04,
+      "y": 0.18,
+      "width": 0.1,
+      "height": 0.14,
+      "color": "#38BDF8",
+      "shape": "rect",
+      "bitIndex": 3
+    },
+    {
+      "id": "horn",
+      "bit_index": 0,
+      "label": "HORN",
+      "key": "KeyE",
+      "x": 0.17,
+      "y": 0.74,
+      "width": 0.1,
+      "height": 0.15,
+      "color": "#A855F7",
+      "shape": "rect",
+      "bitIndex": 4
+    },
+    {
+      "id": "cam",
+      "bit_index": 0,
+      "label": "CAM V",
+      "key": "KeyV",
+      "x": 0.86,
+      "y": 0.18,
+      "width": 0.1,
+      "height": 0.14,
+      "color": "#64748B",
+      "shape": "rect",
+      "bitIndex": 5
+    },
+    {
+      "id": "look_back",
+      "bit_index": 0,
+      "label": "REAR C",
+      "key": "KeyC",
+      "x": 0.74,
+      "y": 0.18,
+      "width": 0.1,
+      "height": 0.14,
+      "color": "#64748B",
+      "shape": "rect",
+      "bitIndex": 6
+    },
+    {
+      "id": "boost",
+      "bit_index": 0,
+      "label": "NITRO",
+      "key": "ShiftLeft",
+      "x": 0.69,
+      "y": 0.52,
+      "width": 0.12,
+      "height": 0.16,
+      "color": "#06B6D4",
+      "shape": "rect",
+      "bitIndex": 7
+    }
+  ]
+}
