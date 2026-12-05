@@ -229,6 +229,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     reply[5..rlen].copy_from_slice(&buf[5..rlen]);
                     let _ = socket.send_to(&reply[..rlen], src_addr);
                 }
+                Ok((len, _src_addr)) if len == 10 && &buf[..10] == b"DISCONNECT" => {
+                    if connected {
+                        backend.release_all(&mut active_keys);
+                        last_pkt = None;
+                        steer_dir = 0;
+                        steer_on = false;
+                        steer_ticks = 0;
+                        target_mx = 0.0;
+                        target_my = 0.0;
+                        smooth_mx = 0.0;
+                        smooth_my = 0.0;
+                        rem_x = 0.0;
+                        rem_y = 0.0;
+                        connected = false;
+                    }
+                    log_line("PHONE_DISCONNECTED");
+                    log_line("Controller disconnected by phone.");
+                }
                 Ok((len, _src_addr)) if len > 5 && &buf[..5] == b"TYPE:" => {
                     if let Ok(text) = std::str::from_utf8(&buf[5..len]) {
                         type_text_via_backend(&mut backend, text);
@@ -236,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Ok((len, src_addr)) if len >= PACKET_SIZE => {
                     if let Some(pkt) = ControllerPacket::from_bytes(&buf[..len]) {
-                        if !connected || pkt.seq == 1 {
+                        if !connected || pkt.seq == 1 || pkt.seq + 50 < last_seq {
                             last_seq = 0;
                             connected = true;
                             if !src_addr.ip().is_loopback() {

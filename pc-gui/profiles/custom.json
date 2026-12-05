@@ -1,0 +1,72 @@
+{
+  "id": "custom",
+  "name": "Racing - Tilt Steering",
+  "updated_at": 0,
+  "motion": {
+    "enabled": false,
+    "invert": false,
+    "deadzone": 0.11999999731779099,
+    "sensitivity": 1,
+    "negative_key": "m",
+    "positive_key": "KeyD",
+    "wheel_x": 0.38999998569488525,
+    "wheel_y": 0.2800000011920929,
+    "wheel_size": 0.2199999988079071
+  },
+  "left_stick": {
+    "enabled": true,
+    "mode": "wasd",
+    "x": 0.05999999865889549,
+    "y": 0.6499999761581421,
+    "size": 0.1899999976158142,
+    "deadzone": 0.15000000596046448,
+    "sensitivity": 15
+  },
+  "right_stick": {
+    "enabled": true,
+    "mode": "mouse",
+    "x": 0.05999999865889549,
+    "y": 0.6499999761581421,
+    "size": 0.1899999976158142,
+    "deadzone": 0.11999999731779099,
+    "sensitivity": 15
+  },
+  "controls": [
+    {
+      "id": "b0",
+      "bit_index": 0,
+      "label": "",
+      "key": "KeyW",
+      "x": 0.44999998807907104,
+      "y": 0.44999998807907104,
+      "width": 0.09000000357627869,
+      "height": 0.14000000059604645,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "b1",
+      "bit_index": 1,
+      "label": "",
+      "key": "KeyS",
+      "x": 0.44999998807907104,
+      "y": 0.44999998807907104,
+      "width": 0.09000000357627869,
+      "height": 0.14000000059604645,
+      "color": 4288455599,
+      "shape": "rect"
+    },
+    {
+      "id": "b2",
+      "bit_index": 2,
+      "label": "",
+      "key": "Space",
+      "x": 0.44999998807907104,
+      "y": 0.44999998807907104,
+      "width": 0.09000000357627869,
+      "height": 0.14000000059604645,
+      "color": 4288455599,
+      "shape": "rect"
+    }
+  ]
+}

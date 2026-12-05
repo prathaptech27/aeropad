@@ -1,7 +1,7 @@
 {
   "id": "ps5-oled",
   "name": "PS5 - OLED",
-  "updated_at": 1796395211862,
+  "updated_at": 1796451132862,
   "motion": {
     "enabled": false,
     "invert": false,
@@ -24,7 +24,7 @@
   },
   "right_stick": {
     "enabled": true,
-    "mode": "arrows",
+    "mode": "mouse",
     "x": 0.07580118626356125,
     "y": 0.6475562453269958,
     "size": 0.13500000536441803,

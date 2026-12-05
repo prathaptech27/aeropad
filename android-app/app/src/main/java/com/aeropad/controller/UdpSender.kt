@@ -39,6 +39,8 @@ class UdpSender(private val context: Context? = null) {
     private var sendThread: Thread? = null
     private var ackThread: Thread? = null
     @Volatile private var activeSocket: DatagramSocket? = null
+    @Volatile private var lastHostIp: String? = null
+    @Volatile private var lastPort: Int = 55123
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -87,6 +89,8 @@ class UdpSender(private val context: Context? = null) {
     fun start(hostIp: String, port: Int = 55123) {
         stop()
         acquireLocks()
+        lastHostIp = hostIp
+        lastPort = port
         running.set(true)
         lastAckMs.set(System.currentTimeMillis())
         isLiveFlag.set(true)
@@ -134,7 +138,7 @@ class UdpSender(private val context: Context? = null) {
 
         // 125 Hz input sender — never auto-disconnects on Wi-Fi hiccups; only stops on manual stop()
         sendThread = Thread {
-            val buf = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+            val buf = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
             var seq = 1
             var address: InetAddress? = null
             var lastPingSentMs = 0L
@@ -156,6 +160,7 @@ class UdpSender(private val context: Context? = null) {
                     }
 
                     buf.clear()
+                    buf.putShort(0x4150.toShort())
                     buf.put(1.toByte())
                     buf.put(0.toByte())
                     buf.putInt(seq++)
@@ -211,6 +216,18 @@ class UdpSender(private val context: Context? = null) {
     fun stop() {
         running.set(false)
         isLiveFlag.set(false)
+        val ip = lastHostIp
+        val p = lastPort
+        if (ip != null) {
+            Thread {
+                try {
+                    DatagramSocket().use { s ->
+                        val msg = "DISCONNECT".toByteArray(Charsets.UTF_8)
+                        s.send(DatagramPacket(msg, msg.size, InetAddress.getByName(ip), p))
+                    }
+                } catch (_: Exception) {}
+            }.start()
+        }
         try { activeSocket?.close() } catch (_: Exception) {}
         activeSocket = null
         sendThread?.interrupt()
