@@ -1398,98 +1398,173 @@ class AeroPadDesktopApp:
 
 
 # === VPIQ PREMIUM OLED STUDIO THEME ENGINE ===
+_VPIQ_THEMES = {
+    "Obsidian Neon": {
+        "bg": "#070B14", "card": "#111827", "input": "#0B1120", "hover": "#1E293B",
+        "border": "#1E293B", "accent": "#38BDF8", "accent_deep": "#0284C7",
+        "highlight": "#22C55E", "text": "#F8FAFC", "muted": "#94A3B8", "badge_bg": "#0C4A6E",
+    },
+    "Crimson ROG": {
+        "bg": "#0A0608", "card": "#160D11", "input": "#11090C", "hover": "#2A151D",
+        "border": "#3B1823", "accent": "#FF2A5F", "accent_deep": "#BE123C",
+        "highlight": "#F97316", "text": "#FFF1F2", "muted": "#FDA4AF", "badge_bg": "#4C0519",
+    },
+    "Cyberpunk Synth": {
+        "bg": "#090614", "card": "#151029", "input": "#0E0A1D", "hover": "#251C47",
+        "border": "#31235E", "accent": "#D946EF", "accent_deep": "#A21CAF",
+        "highlight": "#06B6D4", "text": "#FAF5FF", "muted": "#C4B5FD", "badge_bg": "#4A044E",
+    },
+    "Stealth Carbon": {
+        "bg": "#0D0F12", "card": "#171A20", "input": "#111318", "hover": "#232832",
+        "border": "#2A303C", "accent": "#E2E8F0", "accent_deep": "#475569",
+        "highlight": "#10B981", "text": "#F8FAFC", "muted": "#94A3B8", "badge_bg": "#1E293B",
+    },
+    "Emerald Matrix": {
+        "bg": "#050D0A", "card": "#0C1A14", "input": "#07120E", "hover": "#142E23",
+        "border": "#1B3B2D", "accent": "#10B981", "accent_deep": "#047857",
+        "highlight": "#A3E635", "text": "#ECFDF5", "muted": "#6EE7B7", "badge_bg": "#064E3B",
+    },
+    "Solar Gold Luxury": {
+        "bg": "#0B0A08", "card": "#181510", "input": "#12100C", "hover": "#2B241A",
+        "border": "#3D3222", "accent": "#F59E0B", "accent_deep": "#B45309",
+        "highlight": "#FDE047", "text": "#FFFBEB", "muted": "#FCD34D", "badge_bg": "#451A03",
+    },
+    "Arctic Frost": {
+        "bg": "#0B1221", "card": "#131E33", "input": "#0E172A", "hover": "#1E2F4D",
+        "border": "#253A5E", "accent": "#60A5FA", "accent_deep": "#2563EB",
+        "highlight": "#A78BFA", "text": "#F0F9FF", "muted": "#93C5FD", "badge_bg": "#1E3A8A",
+    },
+}
+
+_VPIQ_THEME_CFG = os.path.expanduser("~/.aeropad_vpiq_theme.json")
+
+def _load_saved_vpiq_theme():
+    try:
+        if os.path.exists(_VPIQ_THEME_CFG):
+            with open(_VPIQ_THEME_CFG, "r", encoding="utf-8") as f:
+                name = json.load(f).get("theme", "Obsidian Neon")
+                if name in _VPIQ_THEMES:
+                    return name
+    except Exception:
+        pass
+    return "Obsidian Neon"
+
+def _save_vpiq_theme(name):
+    try:
+        with open(_VPIQ_THEME_CFG, "w", encoding="utf-8") as f:
+            json.dump({"theme": name}, f)
+    except Exception:
+        pass
+
 def _apply_vpiq_premium_ui(root):
     ui_font = "Segoe UI" if platform.system() == "Windows" else "Ubuntu"
-    BG_MAIN   = "#070B14"
-    BG_CARD   = "#111827"
-    BG_INPUT  = "#0B1120"
-    BG_HOVER  = "#1E293B"
-    BORDER    = "#1E293B"
-    CYAN      = "#38BDF8"
-    CYAN_DEEP = "#0284C7"
-    TEXT_PRI  = "#F8FAFC"
-    TEXT_MUT  = "#94A3B8"
+    state = {"name": _load_saved_vpiq_theme(), "hdr": None, "hdr_widgets": {}}
+    neutral_bgs = {
+        "#070b14", "#0b1120", "#111827", "#172033", "#1e293b", "#253450", "#334155",
+        "#0f172a", "#1f2937", "#27272a", "#0a0608", "#160d11", "#090614", "#151029",
+        "#0d0f12", "#171a20", "#050d0a", "#0c1a14", "#0b0a08", "#181510", "#0b1221",
+        "#131e33", "systembuttonface", "#d9d9d9", "gray",
+    }
 
-    try:
-        root.configure(bg=BG_MAIN)
-        root.title("AeroPad Studio  •  VPIQ")
-    except Exception:
-        pass
+    def _apply_palette(theme_name, force=False):
+        t = _VPIQ_THEMES.get(theme_name, _VPIQ_THEMES["Obsidian Neon"])
+        state["name"] = theme_name
+        _save_vpiq_theme(theme_name)
 
-    # 1. Configure ttk widgets (clam respects full custom dark styling on Windows & Linux)
-    try:
-        style = ttk.Style(root)
-        if "clam" in style.theme_names():
-            style.theme_use("clam")
+        BG_MAIN   = t["bg"]
+        BG_CARD   = t["card"]
+        BG_INPUT  = t["input"]
+        BG_HOVER  = t["hover"]
+        BORDER    = t["border"]
+        ACCENT    = t["accent"]
+        ACCENT_DP = t["accent_deep"]
+        TEXT_PRI  = t["text"]
+        TEXT_MUT  = t["muted"]
+        BADGE_BG  = t["badge_bg"]
 
-        style.configure(".", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
-        style.configure("TFrame", background=BG_MAIN)
-        style.configure("TLabel", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
-        style.configure("TLabelframe", background=BG_CARD, bordercolor=BORDER, relief="solid", borderwidth=1)
-        style.configure("TLabelframe.Label", background=BG_CARD, foreground=CYAN, font=(ui_font, 10, "bold"))
+        try:
+            root.configure(bg=BG_MAIN)
+            root.title(f"AeroPad Studio  •  VPIQ ({theme_name})")
+        except Exception:
+            pass
 
-        # High-contrast, unmistakable checkboxes & radio buttons
-        style.configure(
-            "TCheckbutton",
-            background=BG_CARD,
-            foreground=TEXT_PRI,
-            font=(ui_font, 10, "bold"),
-            indicatormargin=5,
-            padding=(6, 4),
-        )
-        style.map(
-            "TCheckbutton",
-            background=[("active", BG_HOVER)],
-            foreground=[("active", "#FFFFFF")],
-            indicatorcolor=[("selected", CYAN), ("!selected", "#1E293B")],
-        )
-        style.configure(
-            "TRadiobutton",
-            background=BG_CARD,
-            foreground=TEXT_PRI,
-            font=(ui_font, 10, "bold"),
-            indicatormargin=5,
-            padding=(6, 4),
-        )
-        style.map(
-            "TRadiobutton",
-            background=[("active", BG_HOVER)],
-            indicatorcolor=[("selected", CYAN), ("!selected", "#1E293B")],
-        )
+        # Update top VPIQ header bar if already created
+        if state["hdr"] is not None:
+            try:
+                state["hdr"].configure(bg=BG_INPUT, highlightbackground=ACCENT)
+                state["hdr_widgets"]["title"].configure(bg=BG_INPUT, fg=TEXT_PRI)
+                state["hdr_widgets"]["badge"].configure(bg=BADGE_BG, fg=ACCENT)
+                state["hdr_widgets"]["lbl"].configure(bg=BG_INPUT, fg=TEXT_MUT)
+            except Exception:
+                pass
 
-        # Modern tabs
-        style.configure("TNotebook", background=BG_MAIN, borderwidth=0, tabmargins=[4, 6, 4, 0])
-        style.configure(
-            "TNotebook.Tab",
-            background=BG_CARD,
-            foreground=TEXT_MUT,
-            padding=(14, 7),
-            font=(ui_font, 10, "bold"),
-            borderwidth=0,
-        )
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", BG_HOVER), ("active", "#172033")],
-            foreground=[("selected", CYAN), ("active", TEXT_PRI)],
-        )
+        # 1. Configure ttk widgets
+        try:
+            style = ttk.Style(root)
+            if "clam" in style.theme_names():
+                style.theme_use("clam")
 
-        # Crisp buttons, comboboxes, entries, and scrollbars
-        style.configure("TButton", background=BG_HOVER, foreground=TEXT_PRI, font=(ui_font, 10, "bold"), padding=(12, 6), borderwidth=0)
-        style.map("TButton", background=[("active", CYAN_DEEP)], foreground=[("active", "#FFFFFF")])
-        style.configure("TCombobox", fieldbackground=BG_INPUT, background=BG_HOVER, foreground=TEXT_PRI, arrowcolor=CYAN, bordercolor=BORDER)
-        style.configure("TEntry", fieldbackground=BG_INPUT, foreground=TEXT_PRI, insertcolor=CYAN, bordercolor=BORDER)
-        style.configure("Vertical.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
-        style.configure("Horizontal.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
-    except Exception:
-        pass
+            style.configure(".", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
+            style.configure("TFrame", background=BG_MAIN)
+            style.configure("TLabel", background=BG_MAIN, foreground=TEXT_PRI, font=(ui_font, 10))
+            style.configure("TLabelframe", background=BG_CARD, bordercolor=BORDER, relief="solid", borderwidth=1)
+            style.configure("TLabelframe.Label", background=BG_CARD, foreground=ACCENT, font=(ui_font, 10, "bold"))
 
-    styled_ids = set()
-    neutral_bgs = {"#0b1120", "#111827", "#1e293b", "#334155", "#0f172a", "#1f2937", "#27272a", "systembuttonface", "#d9d9d9", "gray"}
+            style.configure(
+                "TCheckbutton",
+                background=BG_CARD,
+                foreground=TEXT_PRI,
+                font=(ui_font, 10, "bold"),
+                indicatormargin=5,
+                padding=(6, 4),
+            )
+            style.map(
+                "TCheckbutton",
+                background=[("active", BG_HOVER)],
+                foreground=[("active", "#FFFFFF")],
+                indicatorcolor=[("selected", ACCENT), ("!selected", BG_HOVER)],
+            )
+            style.configure(
+                "TRadiobutton",
+                background=BG_CARD,
+                foreground=TEXT_PRI,
+                font=(ui_font, 10, "bold"),
+                indicatormargin=5,
+                padding=(6, 4),
+            )
+            style.map(
+                "TRadiobutton",
+                background=[("active", BG_HOVER)],
+                indicatorcolor=[("selected", ACCENT), ("!selected", BG_HOVER)],
+            )
+            style.configure("TNotebook", background=BG_MAIN, borderwidth=0, tabmargins=[4, 6, 4, 0])
+            style.configure(
+                "TNotebook.Tab",
+                background=BG_CARD,
+                foreground=TEXT_MUT,
+                padding=(14, 7),
+                font=(ui_font, 10, "bold"),
+                borderwidth=0,
+            )
+            style.map(
+                "TNotebook.Tab",
+                background=[("selected", BG_HOVER), ("active", BG_CARD)],
+                foreground=[("selected", ACCENT), ("active", TEXT_PRI)],
+            )
+            style.configure("TButton", background=BG_HOVER, foreground=TEXT_PRI, font=(ui_font, 10, "bold"), padding=(12, 6), borderwidth=0)
+            style.map("TButton", background=[("active", ACCENT_DP)], foreground=[("active", "#FFFFFF")])
+            style.configure("TCombobox", fieldbackground=BG_INPUT, background=BG_HOVER, foreground=TEXT_PRI, arrowcolor=ACCENT, bordercolor=BORDER)
+            style.map("TCombobox", fieldbackground=[("readonly", BG_INPUT)], foreground=[("readonly", TEXT_PRI)])
+            style.configure("TEntry", fieldbackground=BG_INPUT, foreground=TEXT_PRI, insertcolor=ACCENT, bordercolor=BORDER)
+            style.configure("Vertical.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
+            style.configure("Horizontal.TScrollbar", background=BG_HOVER, troughcolor=BG_MAIN, bordercolor=BG_MAIN, arrowcolor=TEXT_MUT)
+        except Exception:
+            pass
 
-    def _style_tree(widget):
-        wid = str(widget)
-        if wid not in styled_ids:
-            styled_ids.add(wid)
+        # 2. Recursively style classic tk widgets
+        def _style_tree(widget):
+            if widget == state["hdr"]:
+                return
             cls = widget.winfo_class()
             try:
                 if cls in ("Checkbutton", "Radiobutton"):
@@ -1503,7 +1578,7 @@ def _apply_vpiq_premium_ui(root):
                         fg=TEXT_PRI,
                         activebackground=BG_HOVER,
                         activeforeground="#FFFFFF",
-                        selectcolor=CYAN_DEEP,
+                        selectcolor=ACCENT_DP,
                         font=(ui_font, 10, "bold"),
                         cursor="hand2",
                         highlightthickness=0,
@@ -1519,30 +1594,33 @@ def _apply_vpiq_premium_ui(root):
                         cursor="hand2",
                         activeforeground="#FFFFFF",
                         highlightthickness=1,
-                        highlightbackground="#263348",
+                        highlightbackground=BORDER,
                         padx=12,
                         pady=6,
                     )
-                    if cur_bg in neutral_bgs:
-                        widget.configure(bg="#172033", fg=TEXT_PRI, activebackground=CYAN_DEEP)
-                        def _on_enter(_e, w=widget):
-                            try:
-                                if str(w.cget("bg")).lower() == "#172033":
-                                    w.configure(bg="#253450", highlightbackground=CYAN)
-                            except Exception:
-                                pass
-                        def _on_leave(_e, w=widget):
-                            try:
-                                if str(w.cget("bg")).lower() == "#253450":
-                                    w.configure(bg="#172033", highlightbackground="#263348")
-                            except Exception:
-                                pass
-                        widget.bind("<Enter>", _on_enter, add="+")
-                        widget.bind("<Leave>", _on_leave, add="+")
+                    if cur_bg in neutral_bgs or getattr(widget, "_vpiq_neutral", False):
+                        widget._vpiq_neutral = True
+                        widget.configure(bg=BG_CARD, fg=TEXT_PRI, activebackground=ACCENT_DP)
+                        if not getattr(widget, "_vpiq_hover_bound", False):
+                            widget._vpiq_hover_bound = True
+                            def _on_enter(_e, w=widget):
+                                try:
+                                    t_now = _VPIQ_THEMES[state["name"]]
+                                    w.configure(bg=t_now["hover"], highlightbackground=t_now["accent"])
+                                except Exception:
+                                    pass
+                            def _on_leave(_e, w=widget):
+                                try:
+                                    t_now = _VPIQ_THEMES[state["name"]]
+                                    w.configure(bg=t_now["card"], highlightbackground=t_now["border"])
+                                except Exception:
+                                    pass
+                            widget.bind("<Enter>", _on_enter, add="+")
+                            widget.bind("<Leave>", _on_leave, add="+")
                 elif cls == "Labelframe":
                     widget.configure(
                         bg=BG_CARD,
-                        fg=CYAN,
+                        fg=ACCENT,
                         font=(ui_font, 10, "bold"),
                         relief="flat",
                         bd=0,
@@ -1551,36 +1629,43 @@ def _apply_vpiq_premium_ui(root):
                         padx=10,
                         pady=8,
                     )
+                elif cls == "Frame":
+                    cur_bg = str(widget.cget("bg")).lower()
+                    if cur_bg in neutral_bgs or getattr(widget, "_vpiq_frame", False):
+                        widget._vpiq_frame = True
+                        widget.configure(bg=BG_MAIN if widget.master == root else BG_CARD)
+                elif cls == "Canvas":
+                    widget.configure(bg=BG_MAIN, highlightbackground=BORDER, highlightthickness=1)
                 elif cls in ("Entry", "Spinbox"):
                     widget.configure(
                         bg=BG_INPUT,
                         fg=TEXT_PRI,
-                        insertbackground=CYAN,
+                        insertbackground=ACCENT,
                         relief="flat",
                         bd=4,
                         highlightthickness=1,
                         highlightbackground=BORDER,
-                        highlightcolor=CYAN,
+                        highlightcolor=ACCENT,
                         font=(ui_font, 10),
                     )
                 elif cls in ("Text", "Listbox"):
                     widget.configure(
                         bg=BG_INPUT,
-                        fg="#E2E8F0",
-                        selectbackground=CYAN_DEEP,
+                        fg=TEXT_PRI,
+                        selectbackground=ACCENT_DP,
                         selectforeground="#FFFFFF",
                         relief="flat",
                         bd=6,
                         highlightthickness=1,
                         highlightbackground=BORDER,
-                        highlightcolor=CYAN,
+                        highlightcolor=ACCENT,
                     )
                 elif cls == "Scale":
                     widget.configure(
                         bg=BG_CARD,
                         fg=TEXT_PRI,
                         troughcolor=BG_HOVER,
-                        activebackground=CYAN,
+                        activebackground=ACCENT,
                         highlightthickness=0,
                         bd=0,
                         sliderrelief="flat",
@@ -1591,52 +1676,217 @@ def _apply_vpiq_premium_ui(root):
             except Exception:
                 pass
 
-        for child in widget.winfo_children():
-            _style_tree(child)
+            for child in widget.winfo_children():
+                _style_tree(child)
 
-    # Add a sleek VPIQ Premium Header Bar if root uses pack geometry
+        _style_tree(root)
+
+    # Build top VPIQ Header Bar with live 7-Theme Switcher
     try:
         kids = root.winfo_children()
         if kids and kids[0].winfo_manager() == "pack":
-            hdr = tk.Frame(root, bg="#0B1120", height=46, highlightthickness=1, highlightbackground="#1E293B")
+            t0 = _VPIQ_THEMES[state["name"]]
+            hdr = tk.Frame(root, bg=t0["input"], height=46, highlightthickness=1, highlightbackground=t0["accent"])
             hdr.pack(side="top", fill="x", padx=12, pady=(10, 6), before=kids[0])
-            tk.Label(
+            state["hdr"] = hdr
+
+            lbl_title = tk.Label(hdr, text="  ⚡ AEROPAD STUDIO", bg=t0["input"], fg=t0["text"], font=(ui_font, 12, "bold"))
+            lbl_title.pack(side="left", pady=8)
+
+            lbl_badge = tk.Label(hdr, text="VPIQ EDITION", bg=t0["badge_bg"], fg=t0["accent"], font=(ui_font, 8, "bold"), padx=8, pady=3)
+            lbl_badge.pack(side="left", padx=8)
+
+            theme_var = tk.StringVar(value=state["name"])
+            theme_box = ttk.Combobox(
                 hdr,
-                text="  ⚡ AEROPAD STUDIO",
-                bg="#0B1120",
-                fg=TEXT_PRI,
-                font=(ui_font, 12, "bold"),
-            ).pack(side="left", pady=8)
-            tk.Label(
-                hdr,
-                text="VPIQ EDITION  ",
-                bg="#0C4A6E",
-                fg=CYAN,
-                font=(ui_font, 8, "bold"),
-                padx=8,
-                pady=3,
-            ).pack(side="left", padx=8)
-            tk.Label(
-                hdr,
-                text="LOW-LATENCY UDP RECEIVER  ",
-                bg="#0B1120",
-                fg=TEXT_MUT,
-                font=(ui_font, 8, "bold"),
-            ).pack(side="right", padx=8)
+                textvariable=theme_var,
+                values=list(_VPIQ_THEMES.keys()),
+                state="readonly",
+                width=18,
+            )
+            theme_box.pack(side="right", padx=(6, 12), pady=8)
+            theme_box.bind("<<ComboboxSelected>>", lambda _e: _apply_palette(theme_var.get(), force=True))
+
+            lbl_theme = tk.Label(hdr, text="THEME:", bg=t0["input"], fg=t0["muted"], font=(ui_font, 8, "bold"))
+            lbl_theme.pack(side="right", padx=(8, 0))
+
+            state["hdr_widgets"] = {"title": lbl_title, "badge": lbl_badge, "lbl": lbl_theme}
     except Exception:
         pass
 
-    _style_tree(root)
+    _apply_palette(state["name"], force=True)
 
-    # Auto-style any popup windows/dialogs opened later
+    # Auto-style any popups opened later
     def _watch_popups():
         try:
-            _style_tree(root)
-            root.after(700, _watch_popups)
+            for w in root.winfo_children():
+                if w.winfo_class() == "Toplevel" and not getattr(w, "_vpiq_styled", False):
+                    w._vpiq_styled = True
+                    _apply_palette(state["name"])
+            root.after(800, _watch_popups)
         except Exception:
             pass
-    root.after(700, _watch_popups)
+    root.after(800, _watch_popups)
 # === END VPIQ PREMIUM OLED STUDIO THEME ENGINE ===
+
+# === VPIQ AUTO-HOOK ===
+try:
+    if not getattr(tk.Tk, "_vpiq_hooked", False):
+        tk.Tk._vpiq_hooked = True
+        _orig_tk_mainloop = tk.Tk.mainloop
+        def _vpiq_hooked_mainloop(self, n=0):
+            try:
+                _apply_vpiq_premium_ui(self)
+                print("[VPIQ] Premium OLED Theme Engine active!")
+            except Exception as _e:
+                print("[VPIQ THEME ERROR]", _e)
+            return _orig_tk_mainloop(self, n)
+        tk.Tk.mainloop = _vpiq_hooked_mainloop
+except Exception as _he:
+    print("[VPIQ HOOK ERROR]", _he)
+# === END VPIQ AUTO-HOOK ===
+
+# === VPIQ NEON CANVAS RENDERER ===
+def _vpiq_blend_hex(fg_hex, bg_hex, alpha):
+    try:
+        fg = fg_hex.lstrip("#")
+        bg = bg_hex.lstrip("#")
+        if len(fg) != 6 or len(bg) != 6:
+            return fg_hex
+        fr, fg_c, fb = int(fg[0:2], 16), int(fg[2:4], 16), int(fg[4:6], 16)
+        br, bg_c, bb = int(bg[0:2], 16), int(bg[2:4], 16), int(bg[4:6], 16)
+        r = int(fr * alpha + br * (1.0 - alpha))
+        g = int(fg_c * alpha + bg_c * (1.0 - alpha))
+        b = int(fb * alpha + bb * (1.0 - alpha))
+        return f"#{r:02x}{g:02x}{b:02x}"
+    except Exception:
+        return fg_hex
+
+def _vpiq_install_neon_canvas():
+    if getattr(tk.Canvas, "_vpiq_neon_patched", False):
+        return
+    tk.Canvas._vpiq_neon_patched = True
+
+    _orig_oval   = tk.Canvas.create_oval
+    _orig_rect   = tk.Canvas.create_rectangle
+    _orig_text   = tk.Canvas.create_text
+    _orig_delete = tk.Canvas.delete
+
+    def _unpack_bbox(args):
+        if len(args) == 1 and isinstance(args[0], (tuple, list)) and len(args[0]) == 4:
+            return tuple(float(v) for v in args[0])
+        if len(args) >= 4:
+            return float(args[0]), float(args[1]), float(args[2]), float(args[3])
+        return None
+
+    def _neon_delete(self, *args):
+        if "all" in args:
+            self._vpiq_text_pts = []
+        return _orig_delete(self, *args)
+
+    def _neon_oval(self, *args, **kw):
+        bbox = _unpack_bbox(args)
+        outline = str(kw.get("outline", ""))
+        if bbox and outline.startswith("#") and len(outline) == 7:
+            x1, y1, x2, y2 = bbox
+            w, h = abs(x2 - x1), abs(y2 - y1)
+            if 24 <= w <= 520 and 24 <= h <= 520:
+                bg = str(self.cget("bg"))
+                if not (bg.startswith("#") and len(bg) == 7):
+                    bg = "#070b14"
+                tags = kw.get("tags", ())
+                # Outer layered neon glow rings
+                for pad, alpha, lw in ((7, 0.16, 4), (4, 0.32, 3), (2, 0.55, 2)):
+                    _orig_oval(
+                        self, x1 - pad, y1 - pad, x2 + pad, y2 + pad,
+                        fill="", outline=_vpiq_blend_hex(outline, bg, alpha),
+                        width=lw, tags=tags,
+                    )
+                # Deep frosted core + bright neon rim
+                if kw.get("fill"):
+                    kw["fill"] = _vpiq_blend_hex(outline, bg, 0.18)
+                kw["width"] = max(2, int(kw.get("width", 2)))
+                main_id = _orig_oval(self, x1, y1, x2, y2, **kw)
+                # Subtle inner specular ring
+                if w >= 42 and h >= 42:
+                    _orig_oval(
+                        self, x1 + 4, y1 + 4, x2 - 4, y2 - 4,
+                        fill="", outline=_vpiq_blend_hex("#ffffff", outline, 0.28),
+                        width=1, tags=tags,
+                    )
+                return main_id
+        return _orig_oval(self, *args, **kw)
+
+    def _neon_rect(self, *args, **kw):
+        bbox = _unpack_bbox(args)
+        outline = str(kw.get("outline", ""))
+        if bbox and outline.startswith("#") and len(outline) == 7:
+            x1, y1, x2, y2 = bbox
+            w, h = abs(x2 - x1), abs(y2 - y1)
+            if 24 <= w <= 520 and 24 <= h <= 360:
+                bg = str(self.cget("bg"))
+                if not (bg.startswith("#") and len(bg) == 7):
+                    bg = "#070b14"
+                tags = kw.get("tags", ())
+                # Outer layered neon glow border
+                for pad, alpha, lw in ((6, 0.15, 4), (3, 0.34, 3), (1, 0.58, 2)):
+                    _orig_rect(
+                        self, x1 - pad, y1 - pad, x2 + pad, y2 + pad,
+                        fill="", outline=_vpiq_blend_hex(outline, bg, alpha),
+                        width=lw, tags=tags,
+                    )
+                if kw.get("fill"):
+                    kw["fill"] = _vpiq_blend_hex(outline, bg, 0.18)
+                kw["width"] = max(2, int(kw.get("width", 2)))
+                main_id = _orig_rect(self, x1, y1, x2, y2, **kw)
+                # Inner glass rim
+                if w >= 36 and h >= 28:
+                    _orig_rect(
+                        self, x1 + 3, y1 + 3, x2 - 3, y2 - 3,
+                        fill="", outline=_vpiq_blend_hex("#ffffff", outline, 0.25),
+                        width=1, tags=tags,
+                    )
+                return main_id
+        return _orig_rect(self, *args, **kw)
+
+    def _neon_text(self, *args, **kw):
+        pts = getattr(self, "_vpiq_text_pts", None)
+        if pts is None:
+            pts = []
+            self._vpiq_text_pts = pts
+
+        if len(args) == 1 and isinstance(args[0], (tuple, list)) and len(args[0]) == 2:
+            x, y = float(args[0][0]), float(args[0][1])
+        elif len(args) >= 2:
+            x, y = float(args[0]), float(args[1])
+        else:
+            return _orig_text(self, *args, **kw)
+
+        # Detect overlapping dual labels on the same button and split vertically
+        for idx, (px, py, pid) in enumerate(pts):
+            if abs(x - px) < 10 and abs(y - py) < 10:
+                try:
+                    self.move(pid, 0, -10)
+                    pts[idx] = (px, py - 10, pid)
+                except Exception:
+                    pass
+                y = y + 11
+                if "fill" not in kw or str(kw.get("fill", "")).lower() in ("#ffffff", "white"):
+                    kw["fill"] = "#F8FAFC"
+                break
+
+        tid = _orig_text(self, x, y, **kw)
+        pts.append((x, y, tid))
+        return tid
+
+    tk.Canvas.delete = _neon_delete
+    tk.Canvas.create_oval = _neon_oval
+    tk.Canvas.create_rectangle = _neon_rect
+    tk.Canvas.create_text = _neon_text
+
+_vpiq_install_neon_canvas()
+# === END VPIQ NEON CANVAS RENDERER ===
+
 
 
 if __name__ == "__main__":

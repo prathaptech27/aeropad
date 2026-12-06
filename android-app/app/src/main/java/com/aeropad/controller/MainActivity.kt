@@ -11,6 +11,7 @@ import android.os.Looper
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import org.json.JSONObject
 import java.io.File
+import androidx.compose.runtime.LaunchedEffect
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -343,6 +344,9 @@ fun AeroPadApp(
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var lockReconnectEnabled by remember { mutableStateOf(prefs.getBoolean("lock_auto_reconnect", false)) }
+    var showLockStartupTip by remember { mutableStateOf(!prefs.getBoolean("seen_lock_tip", false)) }
+
     var loggedInEmail by remember { mutableStateOf(prefs.getString("acct_email", "") ?: "") }
     var loggedInUserId by remember { mutableStateOf(prefs.getString("acct_uid", "") ?: "") }
     var loggedInToken by remember { mutableStateOf(prefs.getString("acct_token", "") ?: "") }
@@ -1455,6 +1459,16 @@ fun AeroPadApp(
                                 )
 
                                 HudChipButton(
+                                    text = if (lockReconnectEnabled) "LOCK RECONNECT: ON" else "LOCK RECONNECT: OFF",
+                                    bg = if (lockReconnectEnabled) Color(0xFF064E3B) else Color(0xFF1E293B),
+                                    border = if (lockReconnectEnabled) Color(0xFF10B981) else Color(0xFF64748B),
+                                    onClick = {
+                                        lockReconnectEnabled = !lockReconnectEnabled
+                                        prefs.edit().putBoolean("lock_auto_reconnect", lockReconnectEnabled).apply()
+                                    }
+                                )
+
+                                HudChipButton(
                                     text = "WI-FI SETTINGS",
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF475569),
@@ -2121,6 +2135,59 @@ fun AeroPadApp(
                 dismissButton = {
                     TextButton(enabled = !authBusy, onClick = { showAccountDialog = false }) {
                         Text("Close", color = Color(0xFF94A3B8))
+                    }
+                }
+            )
+        }
+
+        // Startup Feature Knowledge: Lock Auto-Reconnect ON / OFF
+        if (showLockStartupTip) {
+            AlertDialog(
+                onDismissRequest = {
+                    prefs.edit().putBoolean("seen_lock_tip", true).apply()
+                    showLockStartupTip = false
+                },
+                containerColor = Color(0xFF0B1120),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                title = {
+                    Text("Lock Auto-Reconnect Feature", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                },
+                text = {
+                    Text(
+                        "If your connection drops during play, Lock Auto-Reconnect automatically reconnects without asking permission—even if disconnected—until you turn Lock OFF. You can toggle it anytime under Menu -> Advanced.",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        onClick = {
+                            lockReconnectEnabled = true
+                            prefs.edit()
+                                .putBoolean("lock_auto_reconnect", true)
+                                .putBoolean("seen_lock_tip", true)
+                                .apply()
+                            showLockStartupTip = false
+                        }
+                    ) {
+                        Text("Turn ON")
+                    }
+                },
+                dismissButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                        onClick = {
+                            lockReconnectEnabled = false
+                            prefs.edit()
+                                .putBoolean("lock_auto_reconnect", false)
+                                .putBoolean("seen_lock_tip", true)
+                                .apply()
+                            showLockStartupTip = false
+                        }
+                    ) {
+                        Text("Keep OFF")
                     }
                 }
             )
