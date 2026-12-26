@@ -222,16 +222,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut steer_phase_ms: f32 = 0.0;
     let mut steer_err_ms: f32 = 0.0;
     let mut steer_smooth_duty: f32 = 0.0;
+    let mut steer_kick_left_ms: f32 = 0.0;
 
     // Runtime-tunable via env vars (defaults tuned for 60Hz+ racing games)
     let steer_min_pulse_ms: f32 = std::env::var("AEROPAD_STEER_PULSE_MS")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(24.0f32).clamp(8.0, 40.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(32.0f32).clamp(8.0, 80.0);
     let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.96f32).clamp(0.70, 1.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.90f32).clamp(0.60, 1.0);
     let steer_curve_exp: f32 = std::env::var("AEROPAD_STEER_EXP")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.5, 3.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.85f32).clamp(0.4, 3.0);
     let steer_min_duty: f32 = std::env::var("AEROPAD_STEER_MIN_DUTY")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.12f32).clamp(0.02, 0.40);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.34f32).clamp(0.05, 0.60);
 
     loop {
         loop {
@@ -252,6 +253,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         steer_phase_ms = 0.0;
                         steer_err_ms = 0.0;
                         steer_smooth_duty = 0.0;
+                        steer_kick_left_ms = 0.0;
                         target_mx = 0.0;
                         target_my = 0.0;
                         smooth_mx = 0.0;
@@ -303,6 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 steer_phase_ms = 0.0;
                 steer_err_ms = 0.0;
                 steer_smooth_duty = 0.0;
+                steer_kick_left_ms = 0.0;
                 target_mx = 0.0;
                 target_my = 0.0;
                 smooth_mx = 0.0;
@@ -354,16 +357,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     .clamp(steer_min_duty, 1.0);
 
                                 if dir != steer_dir {
+                                    // 42ms breakaway kick overcomes game input deadband on 1-degree slight turns
                                     steer_dir = dir;
                                     steer_pressed = true;
                                     steer_phase_ms = 0.0;
                                     steer_err_ms = 0.0;
                                     steer_smooth_duty = target_duty;
+                                    steer_kick_left_ms = 42.0;
                                 } else {
-                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.70;
+                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.72;
                                     let duty = steer_smooth_duty;
 
                                     if duty >= steer_full_lock {
+                                        steer_pressed = true;
+                                        steer_phase_ms = steer_min_pulse_ms;
+                                        steer_err_ms = 0.0;
+                                        steer_kick_left_ms = 0.0;
+                                    } else if steer_kick_left_ms > 0.0 {
+                                        steer_kick_left_ms = (steer_kick_left_ms - steer_dt_ms).max(0.0);
                                         steer_pressed = true;
                                         steer_phase_ms = steer_min_pulse_ms;
                                         steer_err_ms = 0.0;
@@ -377,9 +388,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             }
                                         } else {
                                             steer_err_ms += duty * steer_dt_ms;
-                                            if steer_phase_ms >= steer_min_pulse_ms && steer_err_ms >= -0.01 {
+                                            if (steer_phase_ms >= steer_min_pulse_ms && steer_err_ms >= -0.01)
+                                                || steer_phase_ms >= 72.0
+                                            {
                                                 steer_pressed = true;
                                                 steer_phase_ms = 0.0;
+                                                steer_err_ms = 0.0;
                                             }
                                         }
                                         steer_err_ms = steer_err_ms.clamp(-steer_min_pulse_ms, steer_min_pulse_ms);
@@ -399,6 +413,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 steer_phase_ms = 0.0;
                                 steer_err_ms = 0.0;
                                 steer_smooth_duty = 0.0;
+                                steer_kick_left_ms = 0.0;
                             }
                         } else {
                             steer_dir = 0;
@@ -406,6 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             steer_phase_ms = 0.0;
                             steer_err_ms = 0.0;
                             steer_smooth_duty = 0.0;
+                            steer_kick_left_ms = 0.0;
                         }
                     }
 

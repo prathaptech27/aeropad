@@ -110,7 +110,7 @@ class GyroController(
             return
         }
 
-        val normalized = (steer * sensitivity.coerceAtLeast(1.0f)).coerceIn(-1f, 1f)
+        val normalized = (steer * sensitivity.coerceIn(0.5f, 2.5f)).coerceIn(-1f, 1f)
         val rollShort = (normalized * 32767f).toInt().toShort()
         val reversed = (lastSentRoll < 0 && rollShort > 0) || (lastSentRoll > 0 && rollShort < 0)
         emit(rollShort, nowMs, force = reversed)

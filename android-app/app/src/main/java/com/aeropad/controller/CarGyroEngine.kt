@@ -14,7 +14,7 @@ import kotlin.math.sign
 
 object CarGyroEngine {
     private const val PREFS_NAME = "aeropad_car_gyro"
-    private const val PREFS_VER = 3
+    private const val PREFS_VER = 4
 
     enum class Preset(
         val label: String,
@@ -25,12 +25,12 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 30f, 1.0f, 1.0f, 12f, 0.0f, 0L),
-        GTA("GTA / CITY", 25f, 1.0f, 1.0f, 12f, 0.0f, 0L),
-        SIM("SIM RACER", 40f, 1.0f, 1.0f, 8f, 0.0f, 0L)
+        ASPHALT("ASPHALT", 22f, 1.0f, 1.0f, 12f, 0.0f, 0L),
+        GTA("GTA / CITY", 20f, 1.0f, 1.0f, 12f, 0.0f, 0L),
+        SIM("SIM RACER", 32f, 1.0f, 1.0f, 8f, 0.0f, 0L)
     }
 
-    @Volatile var maxLockDeg: Float = 30f
+    @Volatile var maxLockDeg: Float = 22f
     @Volatile var deadzoneDeg: Float = 1.0f
     @Volatile var curveExp: Float = 1.0f
     @Volatile var leadMs: Float = 12f
@@ -81,7 +81,7 @@ object CarGyroEngine {
             savePrefs(context)
             return
         }
-        maxLockDeg = p.getFloat("max_lock", 30f)
+        maxLockDeg = p.getFloat("max_lock", 22f)
         deadzoneDeg = p.getFloat("deadzone", 1.0f)
         curveExp = p.getFloat("curve", 1.0f)
         leadMs = p.getFloat("lead_ms", 12f)
