@@ -343,6 +343,8 @@ fun AeroPadApp(
     var showSensPanel by remember { mutableStateOf(false) }
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
+    var showCarGyroDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { CarGyroEngine.loadPrefs(context) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var lockReconnectEnabled by remember { mutableStateOf(prefs.getBoolean("lock_auto_reconnect", false)) }
     var showLockStartupTip by remember { mutableStateOf(!prefs.getBoolean("seen_lock_tip", false)) }
@@ -1469,6 +1471,16 @@ fun AeroPadApp(
                                 )
 
                                 HudChipButton(
+                                    text = "🚗 CAR GYRO",
+                                    bg = Color(0xFF064E3B),
+                                    border = Color(0xFF34D399),
+                                    onClick = {
+                                        showMenu = false
+                                        showCarGyroDialog = true
+                                    }
+                                )
+
+                                HudChipButton(
                                     text = "WI-FI SETTINGS",
                                     bg = Color(0xFF1E293B),
                                     border = Color(0xFF475569),
@@ -2190,6 +2202,14 @@ fun AeroPadApp(
                         Text("Keep OFF")
                     }
                 }
+            )
+        }
+
+        // Dedicated Asphalt-Grade Car Gyro Studio
+        if (showCarGyroDialog) {
+            CarGyroDialog(
+                context = context,
+                onDismiss = { showCarGyroDialog = false }
             )
         }
 

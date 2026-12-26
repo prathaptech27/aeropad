@@ -216,8 +216,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     const SMOOTH_ALPHA: f32 = 0.35;
 
     let mut next_tick = Instant::now();
-    let mut steer_tick: u64 = 0;
-    let mut was_steering_active = false;
+    let mut last_steer_instant = Instant::now();
+    let mut steer_dir: i8 = 0;
+    let mut steer_pressed = false;
+    let mut steer_state_ms: f32 = 0.0;
+
+    // Runtime-tunable via env vars (defaults tuned for 60Hz+ racing games)
+    let steer_min_pulse_ms: f32 = std::env::var("AEROPAD_STEER_PULSE_MS")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(16.0f32).clamp(8.0, 40.0);
+    let steer_max_off_ms: f32 = std::env::var("AEROPAD_STEER_MAX_OFF_MS")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(240.0f32).clamp(60.0, 500.0);
+    let steer_hard_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.88f32).clamp(0.55, 0.98);
+    let steer_curve_exp: f32 = std::env::var("AEROPAD_STEER_EXP")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.5, 3.0);
 
     loop {
         loop {
@@ -233,7 +245,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if connected {
                         backend.release_all(&mut active_keys);
                         last_pkt = None;
-                        steer_tick = 0;
+                        steer_dir = 0;
+                        steer_pressed = false;
+                        steer_state_ms = 0.0;
                         target_mx = 0.0;
                         target_my = 0.0;
                         smooth_mx = 0.0;
@@ -280,7 +294,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if last_packet_time.elapsed() > WATCHDOG_TIMEOUT {
                 backend.release_all(&mut active_keys);
                 last_pkt = None;
-                was_steering_active = false;
+                steer_dir = 0;
+                steer_pressed = false;
+                steer_state_ms = 0.0;
                 target_mx = 0.0;
                 target_my = 0.0;
                 smooth_mx = 0.0;
@@ -314,38 +330,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             my += (pkt.ry as f32 / 32767.0) * sens;
                         }
 
+                        let steer_now = Instant::now();
+                        let steer_dt_ms = (steer_now.duration_since(last_steer_instant).as_secs_f32() * 1000.0).clamp(0.0, 50.0);
+                        last_steer_instant = steer_now;
+
                         if profile.motion.enabled {
                             let mut roll = pkt.gyro_roll as f32 / 32767.0;
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            let dz = profile.motion.deadzone.min(0.02).clamp(0.02, 0.35);
+                            // Tiny 0.5% noise guard so Android's zero-floor curve stays intact
+                            let dz = 0.005f32;
                             let mag = roll.abs();
                             if mag > dz {
-                                if !was_steering_active {
-                                    steer_tick = 0; // Fire immediately on first frame past deadzone
-                                    was_steering_active = true;
-                                }
-                                let norm = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
-                                // 5-tick (40ms) high-frequency Asphalt window with >=16ms hold; solid continuous hold >= 0.55
-                                let active = if norm >= 0.55 {
-                                    true
+                                let dir: i8 = if roll < 0.0 { -1 } else { 1 };
+                                let lin = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
+                                let duty = lin.powf(steer_curve_exp).clamp(0.01, 1.0);
+
+                                if dir != steer_dir {
+                                    // Instant release/flip on direction reversal (counter-steer)
+                                    steer_dir = dir;
+                                    steer_pressed = true;
+                                    steer_state_ms = 0.0;
+                                } else if duty >= steer_hard_lock {
+                                    steer_pressed = true;
+                                    steer_state_ms = 0.0;
                                 } else {
-                                    let duty_ticks = (2.0 + (norm / 0.55) * 3.0).round().clamp(2.0, 5.0) as u64;
-                                    (steer_tick % 5) < duty_ticks
-                                };
-                                if active {
-                                    if roll < 0.0 {
+                                    steer_state_ms += steer_dt_ms;
+                                    if steer_pressed {
+                                        let on_target = if duty <= 0.5 {
+                                            steer_min_pulse_ms
+                                        } else {
+                                            (steer_min_pulse_ms * duty / (1.0 - duty)).min(140.0)
+                                        };
+                                        if steer_state_ms >= on_target - 0.5 {
+                                            steer_pressed = false;
+                                            steer_state_ms = 0.0;
+                                        }
+                                    } else {
+                                        let off_target = if duty <= 0.5 {
+                                            (steer_min_pulse_ms * (1.0 - duty) / duty).min(steer_max_off_ms)
+                                        } else {
+                                            steer_min_pulse_ms
+                                        };
+                                        if steer_state_ms >= off_target - 0.5 {
+                                            steer_pressed = true;
+                                            steer_state_ms = 0.0;
+                                        }
+                                    }
+                                }
+
+                                if steer_pressed {
+                                    if dir < 0 {
                                         insert_combo(&profile.motion.negative_key, &mut desired_keys);
                                     } else {
                                         insert_combo(&profile.motion.positive_key, &mut desired_keys);
                                     }
                                 }
                             } else {
-                                was_steering_active = false;
+                                // Instant 0ms release when centered
+                                steer_dir = 0;
+                                steer_pressed = false;
+                                steer_state_ms = 0.0;
                             }
                         } else {
-                            was_steering_active = false;
+                            steer_dir = 0;
+                            steer_pressed = false;
+                            steer_state_ms = 0.0;
                         }
                     }
 
@@ -372,7 +423,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        steer_tick = steer_tick.wrapping_add(1);
         next_tick += TICK_INTERVAL;
         let now = Instant::now();
         if next_tick > now {

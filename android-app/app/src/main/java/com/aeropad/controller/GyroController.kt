@@ -5,13 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.view.Surface
-import android.view.WindowManager
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.pow
 import kotlin.math.sign
-import kotlin.math.sqrt
 
 class GyroController(
     private val context: Context,
@@ -19,125 +14,104 @@ class GyroController(
 ) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val gravitySensor: Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val motionSensor: Sensor? = CarGyroEngine.getBestSensor(sensorManager)
 
     @Volatile var sensitivity: Float = 1.0f
+
     companion object {
-        @Volatile var maxHoldMs: Long = 1000L // Live tilt hold duration (0 = continuous)
+        @Volatile var maxHoldMs: Long = 0L
     }
+
     @Volatile private var running = false
-    @Volatile private var needsCenter = true
-
-    private var centerDeg = 0f
-    private var filteredDeg = 0f
-    private var lastRawDeg = 0f
-
-    // Timed-hold state
     private var activeDir = 0
     private var timedOutDir = 0
     private var tiltStartMs = 0L
-
-    // Tight 1.0° deadzone around your natural 0° grip; 22° = full lock
-    private val deadzoneDeg = 1.0f
-    private val maxSteerDeg = 22.0f
+    private var lastEmitMs = 0L
+    private var lastSentRoll: Short = 0
 
     fun start() {
         if (running) return
-        val sensor = gravitySensor ?: return
+        val sensor = motionSensor ?: return
+        CarGyroEngine.loadPrefs(context)
+        CarGyroEngine.stopPreview()
+        CarGyroEngine.isMainSensorActive = true
+        maxHoldMs = CarGyroEngine.maxHoldMs
         running = true
-        needsCenter = true
-        filteredDeg = 0f
         activeDir = 0
         timedOutDir = 0
         tiltStartMs = 0L
-        sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        lastEmitMs = 0L
+        lastSentRoll = 0
+        sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)
     }
 
     fun stop() {
+        CarGyroEngine.isMainSensorActive = false
         if (!running) return
         running = false
         sensorManager.unregisterListener(this)
+        activeDir = 0
+        timedOutDir = 0
+        lastSentRoll = 0
         onRoll(0.toShort())
     }
 
     fun recenter() {
-        centerDeg = lastRawDeg
-        filteredDeg = 0f
+        CarGyroEngine.calibrateCenter(context)
         activeDir = 0
         timedOutDir = 0
         tiltStartMs = 0L
+        lastSentRoll = 0
         onRoll(0.toShort())
     }
 
-    @Suppress("DEPRECATION")
-    private fun isReverseLandscape(): Boolean {
-        return try {
-            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            wm?.defaultDisplay?.rotation == Surface.ROTATION_270
-        } catch (_: Exception) {
-            false
+    private fun emit(roll: Short, nowMs: Long, force: Boolean = false) {
+        if (force || roll == 0.toShort() || (nowMs - lastEmitMs) >= 10L) {
+            if (force || roll != lastSentRoll || (nowMs - lastEmitMs) >= 20L) {
+                lastEmitMs = nowMs
+                lastSentRoll = roll
+                onRoll(roll)
+            }
         }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (!running) return
-        val ax = event.values[0]
-        val ay = event.values[1]
-        val az = event.values[2]
+        val nowMs = System.currentTimeMillis()
+        val steer = CarGyroEngine.processSensorEvent(context, event)
+        CarGyroEngine.stepDigital(nowMs)
 
-        val perp = sqrt((ax * ax + az * az).toDouble()).coerceAtLeast(0.001)
-        var rawDeg = Math.toDegrees(atan2(ay.toDouble(), perp)).toFloat()
-        if (isReverseLandscape()) rawDeg = -rawDeg
-
-        lastRawDeg = rawDeg
-        if (needsCenter) {
-            centerDeg = rawDeg
-            filteredDeg = 0f
-            needsCenter = false
-            onRoll(0.toShort())
-            return
-        }
-
-        val deltaDeg = rawDeg - centerDeg
-        filteredDeg += (deltaDeg - filteredDeg) * 0.65f
-
-        val absDeg = abs(filteredDeg)
-        val currentDir = if (absDeg <= deadzoneDeg) 0 else sign(filteredDeg).toInt()
-
+        val currentDir = if (abs(steer) <= 0.005f) 0 else sign(steer).toInt()
         if (currentDir == 0) {
             activeDir = 0
             timedOutDir = 0
             tiltStartMs = 0L
-            onRoll(0.toShort())
+            emit(0.toShort(), nowMs, force = lastSentRoll != 0.toShort())
             return
         }
 
-        // If this side already timed out, keep steering at 0 until returned to center or tilted opposite
+        val holdLimit = if (CarGyroEngine.maxHoldMs != maxHoldMs) maxHoldMs else CarGyroEngine.maxHoldMs
         if (currentDir == timedOutDir) {
-            onRoll(0.toShort())
+            emit(0.toShort(), nowMs)
             return
         }
 
-        val now = System.currentTimeMillis()
         if (currentDir != activeDir) {
             activeDir = currentDir
             timedOutDir = 0
-            tiltStartMs = now
+            tiltStartMs = nowMs
         }
 
-        if (maxHoldMs > 0L && (now - tiltStartMs) >= maxHoldMs) {
+        if (holdLimit > 0L && (nowMs - tiltStartMs) >= holdLimit) {
             timedOutDir = activeDir
-            onRoll(0.toShort())
+            emit(0.toShort(), nowMs, force = true)
             return
         }
 
-        val linear = ((absDeg - deadzoneDeg) / (maxSteerDeg - deadzoneDeg)).coerceIn(0f, 1f)
-        val boosted = (0.22f + 0.78f * linear.toDouble().pow(0.70).toFloat()).coerceIn(0f, 1f)
-        val normalized = (boosted * currentDir * sensitivity).coerceIn(-1f, 1f)
-
-        onRoll((normalized * 32767f).toInt().toShort())
+        val normalized = (steer * sensitivity).coerceIn(-1f, 1f)
+        val rollShort = (normalized * 32767f).toInt().toShort()
+        val reversed = (lastSentRoll < 0 && rollShort > 0) || (lastSentRoll > 0 && rollShort < 0)
+        emit(rollShort, nowMs, force = reversed)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
