@@ -34,6 +34,7 @@ class GyroController(
         val sensor = motionSensor ?: return
         CarGyroEngine.loadPrefs(context)
         CarGyroEngine.stopPreview()
+        CarGyroEngine.captureNextAsCenter()
         CarGyroEngine.isMainSensorActive = true
         maxHoldMs = CarGyroEngine.maxHoldMs
         running = true
@@ -90,8 +91,9 @@ class GyroController(
             return
         }
 
-        val holdLimit = if (CarGyroEngine.maxHoldMs != maxHoldMs) maxHoldMs else CarGyroEngine.maxHoldMs
-        if (currentDir == timedOutDir) {
+        // Only apply a hold timeout if explicitly configured in Car Gyro Studio (default = 0L unlimited)
+        val holdLimit = CarGyroEngine.maxHoldMs
+        if (holdLimit > 0L && currentDir == timedOutDir) {
             emit(0.toShort(), nowMs)
             return
         }

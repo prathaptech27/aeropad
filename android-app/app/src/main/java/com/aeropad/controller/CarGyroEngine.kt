@@ -5,9 +5,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
-import android.view.Surface
-import android.view.WindowManager
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -17,7 +14,7 @@ import kotlin.math.sign
 
 object CarGyroEngine {
     private const val PREFS_NAME = "aeropad_car_gyro"
-    private const val PREFS_VER = 2
+    private const val PREFS_VER = 3
 
     enum class Preset(
         val label: String,
@@ -28,15 +25,15 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 30f, 1.0f, 1.0f, 15f, 0.0f, 0L),
-        GTA("GTA / CITY", 25f, 1.0f, 1.0f, 15f, 0.0f, 0L),
-        SIM("SIM RACER", 40f, 1.0f, 1.0f, 10f, 0.0f, 0L)
+        ASPHALT("ASPHALT", 30f, 1.0f, 1.0f, 12f, 0.0f, 0L),
+        GTA("GTA / CITY", 25f, 1.0f, 1.0f, 12f, 0.0f, 0L),
+        SIM("SIM RACER", 40f, 1.0f, 1.0f, 8f, 0.0f, 0L)
     }
 
     @Volatile var maxLockDeg: Float = 30f
     @Volatile var deadzoneDeg: Float = 1.0f
     @Volatile var curveExp: Float = 1.0f
-    @Volatile var leadMs: Float = 15f
+    @Volatile var leadMs: Float = 12f
     @Volatile var minFloor: Float = 0.0f
     @Volatile var invertAxis: Boolean = false
     @Volatile var maxHoldMs: Long = 0L
@@ -49,11 +46,16 @@ object CarGyroEngine {
     @Volatile var leftKeyActive: Boolean = false
     @Volatile var rightKeyActive: Boolean = false
 
+    // 3D Quaternion reference (w, x, y, z) for grip-invariant steering around screen normal (+Z)
+    private val curQuat = FloatArray(4)
+    private val refQuat = FloatArray(4)
+    @Volatile private var hasCurQuat = false
+    @Volatile private var hasRefQuat = false
+
     private var prevTimestampNs: Long = 0L
     private var xHat: Float = 0f
     private var dxHat: Float = 0f
     private var hasFilterInit: Boolean = false
-    private val rotMatrix = FloatArray(9)
 
     private var sdAcc: Float = 0f
     private var lastDir: Int = 0
@@ -73,7 +75,7 @@ object CarGyroEngine {
             curveExp = Preset.ASPHALT.curveExp
             leadMs = Preset.ASPHALT.leadMs
             minFloor = Preset.ASPHALT.minFloor
-            maxHoldMs = Preset.ASPHALT.maxHoldMs
+            maxHoldMs = 0L
             zeroOffsetDeg = 0f
             activePreset = Preset.ASPHALT.label
             savePrefs(context)
@@ -82,7 +84,7 @@ object CarGyroEngine {
         maxLockDeg = p.getFloat("max_lock", 30f)
         deadzoneDeg = p.getFloat("deadzone", 1.0f)
         curveExp = p.getFloat("curve", 1.0f)
-        leadMs = p.getFloat("lead_ms", 15f)
+        leadMs = p.getFloat("lead_ms", 12f)
         minFloor = p.getFloat("min_floor", 0.0f)
         invertAxis = p.getBoolean("invert", false)
         maxHoldMs = p.getLong("max_hold_ms", 0L)
@@ -118,14 +120,28 @@ object CarGyroEngine {
         savePrefs(context)
     }
 
+    fun captureNextAsCenter() {
+        hasRefQuat = false
+        hasFilterInit = false
+        sdAcc = 0f
+    }
+
     fun calibrateCenter(context: Context) {
-        zeroOffsetDeg = rawAngleDeg
+        if (hasCurQuat) {
+            System.arraycopy(curQuat, 0, refQuat, 0, 4)
+            hasRefQuat = true
+            zeroOffsetDeg = 0f
+        } else {
+            hasRefQuat = false
+            zeroOffsetDeg = rawAngleDeg
+        }
         hasFilterInit = false
         sdAcc = 0f
         savePrefs(context)
     }
 
     fun resetCenter(context: Context) {
+        hasRefQuat = false
         zeroOffsetDeg = 0f
         hasFilterInit = false
         savePrefs(context)
@@ -145,49 +161,47 @@ object CarGyroEngine {
             ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     }
 
-    @Suppress("DEPRECATION")
-    private fun getLandscapeSign(context: Context): Float {
-        return try {
-            val rot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.display?.rotation ?: Surface.ROTATION_90
-            } else {
-                (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
-                    ?.defaultDisplay?.rotation ?: Surface.ROTATION_90
-            }
-            if (rot == Surface.ROTATION_270) -1f else 1f
-        } catch (_: Exception) {
-            1f
-        }
-    }
-
     private fun smoothingAlpha(cutoffHz: Float, dtSec: Float): Float {
         val tau = (1.0 / (2.0 * PI * cutoffHz.toDouble())).toFloat()
         return 1f / (1f + tau / dtSec.coerceAtLeast(0.001f))
     }
 
     fun processSensorEvent(context: Context, event: SensorEvent): Float {
-        val angleDeg = when (event.sensor.type) {
+        val centered: Float = when (event.sensor.type) {
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
-                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-                val ux = rotMatrix[6]
-                val uy = rotMatrix[7]
-                val uz = rotMatrix[8]
-                (atan2(uy.toDouble(), hypot(ux.toDouble(), uz.toDouble())) * 180.0 / PI).toFloat()
+                SensorManager.getQuaternionFromVector(curQuat, event.values)
+                hasCurQuat = true
+                if (!hasRefQuat) {
+                    System.arraycopy(curQuat, 0, refQuat, 0, 4)
+                    hasRefQuat = true
+                }
+                // Relative quaternion in device frame: q_rel = conj(q_ref) * q_cur
+                val w0 = refQuat[0]; val x0 = refQuat[1]; val y0 = refQuat[2]; val z0 = refQuat[3]
+                val w1 = curQuat[0]; val x1 = curQuat[1]; val y1 = curQuat[2]; val z1 = curQuat[3]
+                var wr = w0 * w1 + x0 * x1 + y0 * y1 + z0 * z1
+                var zr = w0 * z1 - x0 * y1 + y0 * x1 - z0 * w1
+                if (wr < 0f) {
+                    wr = -wr
+                    zr = -zr
+                }
+                // Pure steering-wheel twist around screen normal (+Z): clockwise = positive (Right / D)
+                val twistDeg = (-2.0 * atan2(zr.toDouble(), wr.toDouble()) * 180.0 / PI).toFloat()
+                val signed = twistDeg * (if (invertAxis) -1f else 1f)
+                rawAngleDeg = signed
+                signed
             }
             else -> {
                 val ax = event.values[0]
                 val ay = event.values[1]
                 val az = event.values[2]
-                (atan2(ay.toDouble(), hypot(ax.toDouble(), az.toDouble())) * 180.0 / PI).toFloat()
+                val deg = (atan2(ay.toDouble(), hypot(ax.toDouble(), az.toDouble())) * 180.0 / PI).toFloat()
+                val signed = deg * (if (invertAxis) -1f else 1f)
+                rawAngleDeg = signed
+                signed - zeroOffsetDeg
             }
         }
 
-        val oriented = angleDeg * getLandscapeSign(context) * (if (invertAxis) -1f else 1f)
-        rawAngleDeg = oriented
-
-        val centered = oriented - zeroOffsetDeg
         val nowNs = event.timestamp
-
         if (!hasFilterInit || prevTimestampNs == 0L) {
             xHat = centered
             dxHat = 0f
@@ -198,15 +212,15 @@ object CarGyroEngine {
             prevTimestampNs = nowNs
 
             val rawDx = (centered - xHat) / dt
-            val aD = smoothingAlpha(cutoffHz = 2.5f, dtSec = dt)
+            val aD = smoothingAlpha(cutoffHz = 3.0f, dtSec = dt)
             dxHat = aD * rawDx + (1f - aD) * dxHat
 
-            val dynamicCutoff = 2.8f + 0.10f * abs(dxHat)
+            val dynamicCutoff = 3.5f + 0.12f * abs(dxHat)
             val aX = smoothingAlpha(cutoffHz = dynamicCutoff, dtSec = dt)
             xHat = aX * centered + (1f - aX) * xHat
         }
 
-        val leadSec = (leadMs / 1000f).coerceIn(0f, 0.06f)
+        val leadSec = (leadMs / 1000f).coerceIn(0f, 0.05f)
         val predicted = xHat + (dxHat * leadSec)
         filteredAngleDeg = predicted
 

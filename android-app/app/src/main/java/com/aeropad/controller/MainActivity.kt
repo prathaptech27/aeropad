@@ -70,6 +70,7 @@ import org.json.JSONArray
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -324,7 +325,7 @@ fun AeroPadApp(
     val prefs = remember { context.getSharedPreferences("aeropad_prefs", Context.MODE_PRIVATE) }
     var lookSensitivity by remember { mutableStateOf(prefs.getFloat("look_sens", 0.40f)) }
     var showLookSensPanel by remember { mutableStateOf(false) }
-    var tiltHoldMs by remember { mutableStateOf(prefs.getLong("tilt_hold_ms", 1000L)) }
+    var tiltHoldMs by remember { mutableStateOf(0L) }
     LaunchedEffect(tiltHoldMs) {
         GyroController.maxHoldMs = tiltHoldMs
     }
@@ -2842,7 +2843,7 @@ fun OledSteeringWheel(
         editMode -> 0f
         touching -> dragDeg
         returning -> returnAnim.value
-        else -> (gyroRoll * 180f).coerceIn(-180f, 180f)
+        else -> (gyroRoll * 90f).coerceIn(-90f, 90f)
     }
     val degInt = displayDeg.roundToInt()
 
@@ -2907,9 +2908,11 @@ fun OledSteeringWheel(
 
                                 val sensScale = latestMotion.sensitivity.coerceIn(0.6f, 2.2f)
                                 val stepDeg = Math.toDegrees(stepRad.toDouble()).toFloat() * sensScale
-                                accumDeg = (accumDeg + stepDeg).coerceIn(-180f, 180f)
+                                accumDeg = (accumDeg + stepDeg).coerceIn(-90f, 90f)
                                 dragDeg = accumDeg
-                                onTouchSteer(true, (accumDeg / 180f).coerceIn(-1f, 1f))
+                                val absDeg = abs(accumDeg)
+                                val steerVal = if (absDeg < 1.0f) 0f else (sign(accumDeg) * ((absDeg - 1.0f) / 89.0f)).coerceIn(-1f, 1f)
+                                onTouchSteer(true, steerVal)
                             }
                         }
 
@@ -2922,11 +2925,13 @@ fun OledSteeringWheel(
                                 returnAnim.animateTo(
                                     targetValue = 0f,
                                     animationSpec = spring(
-                                        dampingRatio = 0.62f,
-                                        stiffness = 240f
+                                        dampingRatio = 1.0f,
+                                        stiffness = 420f
                                     )
                                 ) {
-                                    onTouchSteer(true, (value / 180f).coerceIn(-1f, 1f))
+                                    val absV = abs(value)
+                                    val sv = if (absV < 1.0f) 0f else (sign(value) * ((absV - 1.0f) / 89.0f)).coerceIn(-1f, 1f)
+                                    onTouchSteer(true, sv)
                                 }
                             } finally {
                                 dragDeg = 0f
@@ -2958,7 +2963,7 @@ fun OledSteeringWheel(
                 drawArc(
                     color = when {
                         returning -> Color(0xFF22C55E)
-                        abs(displayDeg) > 130f -> Color(0xFFEF4444)
+                        abs(displayDeg) > 75f -> Color(0xFFEF4444)
                         else -> Color(0xFF38BDF8)
                     },
                     startAngle = -90f,
