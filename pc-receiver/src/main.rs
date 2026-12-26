@@ -225,11 +225,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Runtime-tunable via env vars (defaults tuned for 60Hz+ racing games)
     let steer_min_pulse_ms: f32 = std::env::var("AEROPAD_STEER_PULSE_MS")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(16.0f32).clamp(8.0, 40.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(24.0f32).clamp(8.0, 40.0);
     let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.98f32).clamp(0.70, 1.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.96f32).clamp(0.70, 1.0);
     let steer_curve_exp: f32 = std::env::var("AEROPAD_STEER_EXP")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.5, 3.0);
+    let steer_min_duty: f32 = std::env::var("AEROPAD_STEER_MIN_DUTY")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.12f32).clamp(0.02, 0.40);
 
     loop {
         loop {
@@ -343,12 +345,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            let dz = 0.005f32;
+                            let dz = 0.001f32;
                             let mag = roll.abs();
                             if mag > dz {
                                 let dir: i8 = if roll < 0.0 { -1 } else { 1 };
                                 let lin = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
-                                let target_duty = lin.powf(steer_curve_exp).clamp(0.01, 1.0);
+                                let target_duty = (steer_min_duty + (1.0 - steer_min_duty) * lin.powf(steer_curve_exp))
+                                    .clamp(steer_min_duty, 1.0);
 
                                 if dir != steer_dir {
                                     steer_dir = dir;
@@ -357,7 +360,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     steer_err_ms = 0.0;
                                     steer_smooth_duty = target_duty;
                                 } else {
-                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.65;
+                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.70;
                                     let duty = steer_smooth_duty;
 
                                     if duty >= steer_full_lock {

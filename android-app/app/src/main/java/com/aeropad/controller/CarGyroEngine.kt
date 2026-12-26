@@ -17,6 +17,7 @@ import kotlin.math.sign
 
 object CarGyroEngine {
     private const val PREFS_NAME = "aeropad_car_gyro"
+    private const val PREFS_VER = 2
 
     enum class Preset(
         val label: String,
@@ -27,15 +28,15 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 30f, 1.5f, 1.0f, 20f, 0.0f, 0L),
-        GTA("GTA / CITY", 26f, 2.2f, 1.85f, 30f, 0.0f, 0L),
-        SIM("SIM RACER", 40f, 1.2f, 2.25f, 20f, 0.0f, 0L)
+        ASPHALT("ASPHALT", 30f, 1.0f, 1.0f, 15f, 0.0f, 0L),
+        GTA("GTA / CITY", 25f, 1.0f, 1.0f, 15f, 0.0f, 0L),
+        SIM("SIM RACER", 40f, 1.0f, 1.0f, 10f, 0.0f, 0L)
     }
 
     @Volatile var maxLockDeg: Float = 30f
-    @Volatile var deadzoneDeg: Float = 1.5f
+    @Volatile var deadzoneDeg: Float = 1.0f
     @Volatile var curveExp: Float = 1.0f
-    @Volatile var leadMs: Float = 20f
+    @Volatile var leadMs: Float = 15f
     @Volatile var minFloor: Float = 0.0f
     @Volatile var invertAxis: Boolean = false
     @Volatile var maxHoldMs: Long = 0L
@@ -65,10 +66,23 @@ object CarGyroEngine {
 
     fun loadPrefs(context: Context) {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (p.getInt("prefs_ver", 1) < PREFS_VER) {
+            invertAxis = p.getBoolean("invert", false)
+            maxLockDeg = Preset.ASPHALT.maxLockDeg
+            deadzoneDeg = Preset.ASPHALT.deadzoneDeg
+            curveExp = Preset.ASPHALT.curveExp
+            leadMs = Preset.ASPHALT.leadMs
+            minFloor = Preset.ASPHALT.minFloor
+            maxHoldMs = Preset.ASPHALT.maxHoldMs
+            zeroOffsetDeg = 0f
+            activePreset = Preset.ASPHALT.label
+            savePrefs(context)
+            return
+        }
         maxLockDeg = p.getFloat("max_lock", 30f)
-        deadzoneDeg = p.getFloat("deadzone", 1.5f)
+        deadzoneDeg = p.getFloat("deadzone", 1.0f)
         curveExp = p.getFloat("curve", 1.0f)
-        leadMs = p.getFloat("lead_ms", 20f)
+        leadMs = p.getFloat("lead_ms", 15f)
         minFloor = p.getFloat("min_floor", 0.0f)
         invertAxis = p.getBoolean("invert", false)
         maxHoldMs = p.getLong("max_hold_ms", 0L)
@@ -79,6 +93,7 @@ object CarGyroEngine {
 
     fun savePrefs(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt("prefs_ver", PREFS_VER)
             .putFloat("max_lock", maxLockDeg)
             .putFloat("deadzone", deadzoneDeg)
             .putFloat("curve", curveExp)
@@ -183,15 +198,15 @@ object CarGyroEngine {
             prevTimestampNs = nowNs
 
             val rawDx = (centered - xHat) / dt
-            val aD = smoothingAlpha(cutoffHz = 2.0f, dtSec = dt)
+            val aD = smoothingAlpha(cutoffHz = 2.5f, dtSec = dt)
             dxHat = aD * rawDx + (1f - aD) * dxHat
 
-            val dynamicCutoff = 2.0f + 0.085f * abs(dxHat)
+            val dynamicCutoff = 2.8f + 0.10f * abs(dxHat)
             val aX = smoothingAlpha(cutoffHz = dynamicCutoff, dtSec = dt)
             xHat = aX * centered + (1f - aX) * xHat
         }
 
-        val leadSec = (leadMs / 1000f).coerceIn(0f, 0.07f)
+        val leadSec = (leadMs / 1000f).coerceIn(0f, 0.06f)
         val predicted = xHat + (dxHat * leadSec)
         filteredAngleDeg = predicted
 
@@ -199,14 +214,14 @@ object CarGyroEngine {
         val lock = maxLockDeg.coerceAtLeast(dz + 5f)
 
         val absAng = abs(predicted)
-        if (absAng <= dz || abs(centered) <= dz * 0.7f) {
+        if (absAng <= dz) {
             steerOutput = 0f
             return 0f
         }
 
         val linear = ((absAng - dz) / (lock - dz)).coerceIn(0f, 1f)
         val curved = linear.pow(curveExp.coerceIn(1.0f, 2.5f))
-        val duty = if (linear >= 0.98f) 1.0f else (minFloor + (1f - minFloor) * curved).coerceIn(0f, 1f)
+        val duty = if (linear >= 0.96f) 1.0f else (minFloor + (1f - minFloor) * curved).coerceIn(0.002f, 1f)
 
         steerOutput = sign(predicted) * duty
         return steerOutput
@@ -215,8 +230,8 @@ object CarGyroEngine {
     fun stepDigital(nowMs: Long = System.currentTimeMillis()): Pair<Boolean, Boolean> {
         val out = steerOutput
         val dir = when {
-            out < -0.01f -> -1
-            out > 0.01f -> 1
+            out < -0.001f -> -1
+            out > 0.001f -> 1
             else -> 0
         }
 
@@ -232,7 +247,7 @@ object CarGyroEngine {
         if (dir != lastDir) {
             lastDir = dir
             holdStartMs = nowMs
-            sdAcc = 0.35f
+            sdAcc = 0.5f
             lastTickMs = nowMs
         }
 
@@ -243,12 +258,12 @@ object CarGyroEngine {
         }
 
         val mag = abs(out)
-        val active: Boolean = if (mag >= 0.90f) {
+        val active: Boolean = if (mag >= 0.96f) {
             sdAcc = 0f
             true
         } else if (nowMs - lastTickMs >= 20L) {
             lastTickMs = nowMs
-            sdAcc += mag
+            sdAcc += (0.12f + 0.88f * mag)
             if (sdAcc >= 1.0f) {
                 sdAcc -= 1.0f
                 true

@@ -81,7 +81,7 @@ class GyroController(
         val steer = CarGyroEngine.processSensorEvent(context, event)
         CarGyroEngine.stepDigital(nowMs)
 
-        val currentDir = if (abs(steer) <= 0.005f) 0 else sign(steer).toInt()
+        val currentDir = if (abs(steer) <= 0.001f) 0 else sign(steer).toInt()
         if (currentDir == 0) {
             activeDir = 0
             timedOutDir = 0
@@ -108,7 +108,7 @@ class GyroController(
             return
         }
 
-        val normalized = (steer * sensitivity).coerceIn(-1f, 1f)
+        val normalized = (steer * sensitivity.coerceAtLeast(1.0f)).coerceIn(-1f, 1f)
         val rollShort = (normalized * 32767f).toInt().toShort()
         val reversed = (lastSentRoll < 0 && rollShort > 0) || (lastSentRoll > 0 && rollShort < 0)
         emit(rollShort, nowMs, force = reversed)

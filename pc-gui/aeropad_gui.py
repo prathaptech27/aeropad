@@ -16,7 +16,7 @@ import time
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 import qrcode
-from PIL import ImageTk
+from PIL import Image, ImageTk
 import updater
 
 BASE_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
@@ -263,6 +263,11 @@ class AeroPadDesktopApp:
 
         self.proc = None
         self.qr_photo = None
+        self.qr_popup = None
+        self.qr_popup_photo = None
+        self.qr_popup_label = None
+        self.qr_popup_ip_var = None
+        self.current_ip = ""
         self.phone_ip = None
         self.profiles_map = {}
         self.current_file = None
@@ -362,14 +367,19 @@ class AeroPadDesktopApp:
         top = tk.Frame(self.root, bg=BG_HEADER, padx=14, pady=9, highlightbackground=BORDER_SUBTLE, highlightthickness=1)
         top.pack(fill="x", padx=10, pady=(8, 5))
 
-        qr_wrap = tk.Frame(top, bg="white", padx=2, pady=2)
+        qr_wrap = tk.Frame(
+            top, bg="white", padx=4, pady=4,
+            highlightbackground=ACCENT_CYAN, highlightthickness=1, cursor="hand2"
+        )
         qr_wrap.pack(side="left", padx=(0, 12))
-        self.qr_label = tk.Label(qr_wrap, bg="white", bd=0)
+        self.qr_label = tk.Label(qr_wrap, bg="white", bd=0, cursor="hand2")
         self.qr_label.pack()
+        qr_wrap.bind("<Button-1>", self.open_qr_popup)
+        self.qr_label.bind("<Button-1>", self.open_qr_popup)
 
         info = tk.Frame(top, bg=BG_HEADER)
         info.pack(side="left")
-        tk.Label(info, text="AEROPAD STUDIO · SCAN QR OR ENTER IP", bg=BG_HEADER, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        tk.Label(info, text="AEROPAD STUDIO · CLICK QR TO ENLARGE OR ENTER IP", bg=BG_HEADER, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(anchor="w")
         self.ip_var = tk.StringVar(value="Detecting...")
         tk.Label(info, textvariable=self.ip_var, bg=BG_HEADER, fg=TEXT_MAIN, font=("Consolas", 17, "bold")).pack(anchor="w")
         self.status_var = tk.StringVar(value="○ Receiver offline — click START RECEIVER")
@@ -491,6 +501,7 @@ class AeroPadDesktopApp:
 
         f_conn = tk.Frame(self.sub_container, bg=BG_BAR)
         self._btn(f_conn, "↻ REFRESH IP & QR", self.refresh_ip, bg=BG_INPUT, border=ACCENT_CYAN).pack(side="left", padx=(0, 8))
+        self._btn(f_conn, "⛶ ENLARGE QR", self.open_qr_popup, bg=BG_INPUT, border=ACCENT_CYAN).pack(side="left", padx=(0, 8))
         self.connect_upd_btn = self._btn(
             f_conn, f"CHECK FOR UPDATES (v{updater.APP_VERSION})", self.on_update_click,
             bg="#16A34A", fg="white", border="#4ADE80"
@@ -710,15 +721,109 @@ class AeroPadDesktopApp:
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
+    def _make_crisp_qr(self, payload, target_px, border_modules):
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=1,
+            border=border_modules,
+        )
+        qr.add_data(payload)
+        qr.make(fit=True)
+        raw = qr.make_image(fill_color="black", back_color="white")
+        pil_img = raw.get_image() if hasattr(raw, "get_image") else raw
+        pil_img = pil_img.convert("RGB")
+        # Exact integer pixel scaling prevents blurry gray edges on every screen
+        scale = max(1, target_px // max(1, pil_img.size[0]))
+        out_size = pil_img.size[0] * scale
+        nearest = getattr(Image, "Resampling", Image).NEAREST
+        return pil_img.resize((out_size, out_size), nearest)
+
     def refresh_ip(self):
         ip = get_local_ip()
+        self.current_ip = ip
         self.ip_var.set(ip)
-        qr = qrcode.QRCode(box_size=3, border=1)
-        qr.add_data(f"aeropad://{ip}")
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white").resize((62, 62))
-        self.qr_photo = ImageTk.PhotoImage(img)
+        payload = f"aeropad://{ip}"
+
+        thumb = self._make_crisp_qr(payload, target_px=72, border_modules=2)
+        self.qr_photo = ImageTk.PhotoImage(thumb)
         self.qr_label.configure(image=self.qr_photo)
+
+        if self.qr_popup and self.qr_popup.winfo_exists() and self.qr_popup_label:
+            large = self._make_crisp_qr(payload, target_px=380, border_modules=4)
+            self.qr_popup_photo = ImageTk.PhotoImage(large)
+            self.qr_popup_label.configure(image=self.qr_popup_photo)
+            if self.qr_popup_ip_var:
+                self.qr_popup_ip_var.set(f"{ip}  ·  {payload}")
+
+    def open_qr_popup(self, _event=None):
+        if self.qr_popup and self.qr_popup.winfo_exists():
+            self.refresh_ip()
+            self.qr_popup.lift()
+            self.qr_popup.focus_force()
+            return
+
+        ip = self.current_ip or get_local_ip()
+        payload = f"aeropad://{ip}"
+
+        win = tk.Toplevel(self.root)
+        win.title("Scan QR — AeroPad Studio")
+        win.configure(bg=BG_HEADER)
+        win.resizable(False, False)
+        win.transient(self.root)
+        self.qr_popup = win
+
+        outer = tk.Frame(
+            win, bg=BG_HEADER, padx=22, pady=18,
+            highlightbackground=ACCENT_CYAN, highlightthickness=1
+        )
+        outer.pack(fill="both", expand=True)
+
+        tk.Label(
+            outer, text="SCAN WITH AEROPAD MOBILE", bg=BG_HEADER, fg=ACCENT_CYAN,
+            font=("Segoe UI", 11, "bold")
+        ).pack(pady=(0, 10))
+
+        card = tk.Frame(outer, bg="white", padx=16, pady=16)
+        card.pack()
+
+        large = self._make_crisp_qr(payload, target_px=380, border_modules=4)
+        self.qr_popup_photo = ImageTk.PhotoImage(large)
+        self.qr_popup_label = tk.Label(card, image=self.qr_popup_photo, bg="white", bd=0, cursor="hand2")
+        self.qr_popup_label.pack()
+
+        self.qr_popup_ip_var = tk.StringVar(value=f"{ip}  ·  {payload}")
+        tk.Label(
+            outer, textvariable=self.qr_popup_ip_var, bg=BG_HEADER, fg=TEXT_MAIN,
+            font=("Consolas", 12, "bold")
+        ).pack(pady=(12, 4))
+
+        tk.Label(
+            outer, text="Click QR or press Esc to close", bg=BG_HEADER, fg=TEXT_SUB,
+            font=("Segoe UI", 9)
+        ).pack(pady=(0, 12))
+
+        btns = tk.Frame(outer, bg=BG_HEADER)
+        btns.pack()
+        self._btn(btns, "↻ REFRESH IP", self.refresh_ip, bg=BG_INPUT, border=ACCENT_CYAN, padx=14, pady=6).pack(side="left", padx=6)
+        self._btn(btns, "CLOSE", win.destroy, bg="#1E293B", fg=TEXT_MAIN, border="#475569", padx=18, pady=6).pack(side="left", padx=6)
+
+        def _close(_e=None):
+            if win.winfo_exists():
+                win.destroy()
+
+        self.qr_popup_label.bind("<Button-1>", _close)
+        win.bind("<Escape>", _close)
+        win.protocol("WM_DELETE_WINDOW", _close)
+
+        win.update_idletasks()
+        pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
+        rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
+        rw, rh = self.root.winfo_width(), self.root.winfo_height()
+        x = max(20, rx + (rw - pw) // 2)
+        y = max(20, ry + (rh - ph) // 2)
+        win.geometry(f"{pw}x{ph}+{x}+{y}")
+        win.focus_force()
 
     def start_pull_server(self):
         def _serve():

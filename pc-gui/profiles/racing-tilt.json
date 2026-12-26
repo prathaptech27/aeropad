@@ -1,16 +1,16 @@
 {
   "id": "racing-tilt",
-  "name": "Racing - Tilt",
-  "updated_at": 1796366188806,
+  "name": "Racing \u2014 Tilt",
+  "updated_at": 0,
   "motion": {
     "enabled": true,
     "invert": false,
-    "deadzone": 0.11999999731779099,
-    "sensitivity": 1,
+    "deadzone": 0.07999999821186066,
+    "sensitivity": 1.100000023841858,
     "negative_key": "KeyA",
     "positive_key": "KeyD",
-    "wheel_x": 0.061677463352680206,
-    "wheel_y": 0.42630887031555176,
+    "wheel_x": 0.38999998569488525,
+    "wheel_y": 0.2800000011920929,
     "wheel_size": 0.2199999988079071
   },
   "left_stick": {
@@ -28,15 +28,15 @@
     "x": 0.5600000023841858,
     "y": 0.25,
     "size": 0.18000000715255737,
-    "deadzone": 0.11999999731779099,
-    "sensitivity": 18
+    "deadzone": 0.15000000596046448,
+    "sensitivity": 16
   },
   "controls": [
     {
       "id": "b0",
       "bit_index": 0,
-      "label": "SPC",
-      "key": "Space",
+      "label": "GAS",
+      "key": "KeyW",
       "x": 0.800000011920929,
       "y": 0.47999998927116394,
       "width": 0.1599999964237213,
@@ -47,10 +47,10 @@
     {
       "id": "b1",
       "bit_index": 1,
-      "label": "\u2193",
-      "key": "ArrowDown",
-      "x": 0.6134089827537537,
-      "y": 0.5941683650016785,
+      "label": "BRK",
+      "key": "KeyS",
+      "x": 0.6200000047683716,
+      "y": 0.5799999833106995,
       "width": 0.15000000596046448,
       "height": 0.3199999928474426,
       "color": 4293870660,
@@ -61,8 +61,8 @@
       "bit_index": 2,
       "label": "DRIFT",
       "key": "Space",
-      "x": 0.3685319423675537,
-      "y": 0.31013229489326477,
+      "x": 0.03999999910593033,
+      "y": 0.6000000238418579,
       "width": 0.18000000715255737,
       "height": 0.30000001192092896,
       "color": 4294286859,
