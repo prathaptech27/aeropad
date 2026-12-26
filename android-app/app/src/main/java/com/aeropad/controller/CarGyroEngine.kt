@@ -27,15 +27,15 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 30f, 1.8f, 2.05f, 35f, 0.0f, 0L),
+        ASPHALT("ASPHALT", 30f, 1.5f, 1.0f, 20f, 0.0f, 0L),
         GTA("GTA / CITY", 26f, 2.2f, 1.85f, 30f, 0.0f, 0L),
         SIM("SIM RACER", 40f, 1.2f, 2.25f, 20f, 0.0f, 0L)
     }
 
     @Volatile var maxLockDeg: Float = 30f
-    @Volatile var deadzoneDeg: Float = 1.8f
-    @Volatile var curveExp: Float = 2.05f
-    @Volatile var leadMs: Float = 35f
+    @Volatile var deadzoneDeg: Float = 1.5f
+    @Volatile var curveExp: Float = 1.0f
+    @Volatile var leadMs: Float = 20f
     @Volatile var minFloor: Float = 0.0f
     @Volatile var invertAxis: Boolean = false
     @Volatile var maxHoldMs: Long = 0L
@@ -66,9 +66,9 @@ object CarGyroEngine {
     fun loadPrefs(context: Context) {
         val p = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         maxLockDeg = p.getFloat("max_lock", 30f)
-        deadzoneDeg = p.getFloat("deadzone", 1.8f)
-        curveExp = p.getFloat("curve", 2.05f)
-        leadMs = p.getFloat("lead_ms", 35f)
+        deadzoneDeg = p.getFloat("deadzone", 1.5f)
+        curveExp = p.getFloat("curve", 1.0f)
+        leadMs = p.getFloat("lead_ms", 20f)
         minFloor = p.getFloat("min_floor", 0.0f)
         invertAxis = p.getBoolean("invert", false)
         maxHoldMs = p.getLong("max_hold_ms", 0L)
@@ -206,7 +206,7 @@ object CarGyroEngine {
 
         val linear = ((absAng - dz) / (lock - dz)).coerceIn(0f, 1f)
         val curved = linear.pow(curveExp.coerceIn(1.0f, 2.5f))
-        val duty = if (linear >= 0.90f) 1.0f else (minFloor + (1f - minFloor) * curved).coerceIn(0f, 1f)
+        val duty = if (linear >= 0.98f) 1.0f else (minFloor + (1f - minFloor) * curved).coerceIn(0f, 1f)
 
         steerOutput = sign(predicted) * duty
         return steerOutput

@@ -219,15 +219,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut last_steer_instant = Instant::now();
     let mut steer_dir: i8 = 0;
     let mut steer_pressed = false;
-    let mut steer_state_ms: f32 = 0.0;
+    let mut steer_phase_ms: f32 = 0.0;
+    let mut steer_err_ms: f32 = 0.0;
+    let mut steer_smooth_duty: f32 = 0.0;
 
     // Runtime-tunable via env vars (defaults tuned for 60Hz+ racing games)
     let steer_min_pulse_ms: f32 = std::env::var("AEROPAD_STEER_PULSE_MS")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(16.0f32).clamp(8.0, 40.0);
-    let steer_max_off_ms: f32 = std::env::var("AEROPAD_STEER_MAX_OFF_MS")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(240.0f32).clamp(60.0, 500.0);
-    let steer_hard_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.88f32).clamp(0.55, 0.98);
+    let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.98f32).clamp(0.70, 1.0);
     let steer_curve_exp: f32 = std::env::var("AEROPAD_STEER_EXP")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.5, 3.0);
 
@@ -247,7 +247,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         last_pkt = None;
                         steer_dir = 0;
                         steer_pressed = false;
-                        steer_state_ms = 0.0;
+                        steer_phase_ms = 0.0;
+                        steer_err_ms = 0.0;
+                        steer_smooth_duty = 0.0;
                         target_mx = 0.0;
                         target_my = 0.0;
                         smooth_mx = 0.0;
@@ -296,7 +298,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 last_pkt = None;
                 steer_dir = 0;
                 steer_pressed = false;
-                steer_state_ms = 0.0;
+                steer_phase_ms = 0.0;
+                steer_err_ms = 0.0;
+                steer_smooth_duty = 0.0;
                 target_mx = 0.0;
                 target_my = 0.0;
                 smooth_mx = 0.0;
@@ -339,44 +343,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            // Tiny 0.5% noise guard so Android's zero-floor curve stays intact
                             let dz = 0.005f32;
                             let mag = roll.abs();
                             if mag > dz {
                                 let dir: i8 = if roll < 0.0 { -1 } else { 1 };
                                 let lin = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
-                                let duty = lin.powf(steer_curve_exp).clamp(0.01, 1.0);
+                                let target_duty = lin.powf(steer_curve_exp).clamp(0.01, 1.0);
 
                                 if dir != steer_dir {
-                                    // Instant release/flip on direction reversal (counter-steer)
                                     steer_dir = dir;
                                     steer_pressed = true;
-                                    steer_state_ms = 0.0;
-                                } else if duty >= steer_hard_lock {
-                                    steer_pressed = true;
-                                    steer_state_ms = 0.0;
+                                    steer_phase_ms = 0.0;
+                                    steer_err_ms = 0.0;
+                                    steer_smooth_duty = target_duty;
                                 } else {
-                                    steer_state_ms += steer_dt_ms;
-                                    if steer_pressed {
-                                        let on_target = if duty <= 0.5 {
-                                            steer_min_pulse_ms
-                                        } else {
-                                            (steer_min_pulse_ms * duty / (1.0 - duty)).min(140.0)
-                                        };
-                                        if steer_state_ms >= on_target - 0.5 {
-                                            steer_pressed = false;
-                                            steer_state_ms = 0.0;
-                                        }
+                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.65;
+                                    let duty = steer_smooth_duty;
+
+                                    if duty >= steer_full_lock {
+                                        steer_pressed = true;
+                                        steer_phase_ms = steer_min_pulse_ms;
+                                        steer_err_ms = 0.0;
                                     } else {
-                                        let off_target = if duty <= 0.5 {
-                                            (steer_min_pulse_ms * (1.0 - duty) / duty).min(steer_max_off_ms)
+                                        steer_phase_ms += steer_dt_ms;
+                                        if steer_pressed {
+                                            steer_err_ms += (duty - 1.0) * steer_dt_ms;
+                                            if steer_phase_ms >= steer_min_pulse_ms && steer_err_ms <= 0.01 {
+                                                steer_pressed = false;
+                                                steer_phase_ms = 0.0;
+                                            }
                                         } else {
-                                            steer_min_pulse_ms
-                                        };
-                                        if steer_state_ms >= off_target - 0.5 {
-                                            steer_pressed = true;
-                                            steer_state_ms = 0.0;
+                                            steer_err_ms += duty * steer_dt_ms;
+                                            if steer_phase_ms >= steer_min_pulse_ms && steer_err_ms >= -0.01 {
+                                                steer_pressed = true;
+                                                steer_phase_ms = 0.0;
+                                            }
                                         }
+                                        steer_err_ms = steer_err_ms.clamp(-steer_min_pulse_ms, steer_min_pulse_ms);
                                     }
                                 }
 
@@ -388,15 +391,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
                             } else {
-                                // Instant 0ms release when centered
                                 steer_dir = 0;
                                 steer_pressed = false;
-                                steer_state_ms = 0.0;
+                                steer_phase_ms = 0.0;
+                                steer_err_ms = 0.0;
+                                steer_smooth_duty = 0.0;
                             }
                         } else {
                             steer_dir = 0;
                             steer_pressed = false;
-                            steer_state_ms = 0.0;
+                            steer_phase_ms = 0.0;
+                            steer_err_ms = 0.0;
+                            steer_smooth_duty = 0.0;
                         }
                     }
 
