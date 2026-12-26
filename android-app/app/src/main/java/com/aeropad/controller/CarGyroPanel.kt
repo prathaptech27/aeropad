@@ -253,7 +253,7 @@ fun CarGyroDialog(
                     label = "Full Lock Tilt Angle",
                     valueText = "${maxLock.roundToInt()}°",
                     value = maxLock,
-                    range = 15f..45f
+                    range = 15f..90f
                 ) {
                     maxLock = it
                     CarGyroEngine.maxLockDeg = it

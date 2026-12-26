@@ -217,22 +217,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut next_tick = Instant::now();
     let mut last_steer_instant = Instant::now();
-    let mut steer_dir: i8 = 0;
-    let mut steer_pressed = false;
-    let mut steer_phase_ms: f32 = 0.0;
-    let mut steer_err_ms: f32 = 0.0;
-    let mut steer_smooth_duty: f32 = 0.0;
-    let mut steer_kick_left_ms: f32 = 0.0;
+    let mut sim_wheel: f32 = 0.0;
+    let mut steer_key_dir: i8 = 0;
+    let mut steer_hold_ms: f32 = 0.0;
 
-    // Runtime-tunable via env vars (defaults tuned for 60Hz+ racing games)
+    // Closed-loop wheel sync parameters (tunable at runtime without recompiling)
     let steer_min_pulse_ms: f32 = std::env::var("AEROPAD_STEER_PULSE_MS")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(32.0f32).clamp(8.0, 80.0);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(16.0f32).clamp(8.0, 50.0);
+    let steer_wheel_rate: f32 = std::env::var("AEROPAD_WHEEL_RATE")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(4.5f32).clamp(1.0, 15.0);
+    let steer_hyst: f32 = std::env::var("AEROPAD_WHEEL_HYST")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.010f32).clamp(0.004, 0.08);
     let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.90f32).clamp(0.60, 1.0);
-    let steer_curve_exp: f32 = std::env::var("AEROPAD_STEER_EXP")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.85f32).clamp(0.4, 3.0);
-    let steer_min_duty: f32 = std::env::var("AEROPAD_STEER_MIN_DUTY")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.34f32).clamp(0.05, 0.60);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.95f32).clamp(0.75, 1.0);
 
     loop {
         loop {
@@ -248,12 +245,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if connected {
                         backend.release_all(&mut active_keys);
                         last_pkt = None;
-                        steer_dir = 0;
-                        steer_pressed = false;
-                        steer_phase_ms = 0.0;
-                        steer_err_ms = 0.0;
-                        steer_smooth_duty = 0.0;
-                        steer_kick_left_ms = 0.0;
+                        sim_wheel = 0.0;
+                        steer_key_dir = 0;
+                        steer_hold_ms = 0.0;
                         target_mx = 0.0;
                         target_my = 0.0;
                         smooth_mx = 0.0;
@@ -300,12 +294,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if last_packet_time.elapsed() > WATCHDOG_TIMEOUT {
                 backend.release_all(&mut active_keys);
                 last_pkt = None;
-                steer_dir = 0;
-                steer_pressed = false;
-                steer_phase_ms = 0.0;
-                steer_err_ms = 0.0;
-                steer_smooth_duty = 0.0;
-                steer_kick_left_ms = 0.0;
+                sim_wheel = 0.0;
+                steer_key_dir = 0;
+                steer_hold_ms = 0.0;
                 target_mx = 0.0;
                 target_my = 0.0;
                 smooth_mx = 0.0;
@@ -348,80 +339,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            let dz = 0.001f32;
-                            let mag = roll.abs();
-                            if mag > dz {
-                                let dir: i8 = if roll < 0.0 { -1 } else { 1 };
-                                let lin = ((mag - dz) / (1.0 - dz)).clamp(0.0, 1.0);
-                                let target_duty = (steer_min_duty + (1.0 - steer_min_duty) * lin.powf(steer_curve_exp))
-                                    .clamp(steer_min_duty, 1.0);
+                            let dt_sec = steer_dt_ms / 1000.0;
+                            let alpha = 1.0 - (-steer_wheel_rate * dt_sec).exp();
 
-                                if dir != steer_dir {
-                                    // 42ms breakaway kick overcomes game input deadband on 1-degree slight turns
-                                    steer_dir = dir;
-                                    steer_pressed = true;
-                                    steer_phase_ms = 0.0;
-                                    steer_err_ms = 0.0;
-                                    steer_smooth_duty = target_duty;
-                                    steer_kick_left_ms = 42.0;
-                                } else {
-                                    steer_smooth_duty += (target_duty - steer_smooth_duty) * 0.72;
-                                    let duty = steer_smooth_duty;
+                            // 1. Advance virtual in-game wheel model using last tick's key state
+                            let prev_u = steer_key_dir as f32;
+                            sim_wheel = (sim_wheel + (prev_u - sim_wheel) * alpha).clamp(-1.0, 1.0);
+                            if prev_u == 0.0 && sim_wheel.abs() < 0.002 {
+                                sim_wheel = 0.0;
+                            }
 
-                                    if duty >= steer_full_lock {
-                                        steer_pressed = true;
-                                        steer_phase_ms = steer_min_pulse_ms;
-                                        steer_err_ms = 0.0;
-                                        steer_kick_left_ms = 0.0;
-                                    } else if steer_kick_left_ms > 0.0 {
-                                        steer_kick_left_ms = (steer_kick_left_ms - steer_dt_ms).max(0.0);
-                                        steer_pressed = true;
-                                        steer_phase_ms = steer_min_pulse_ms;
-                                        steer_err_ms = 0.0;
-                                    } else {
-                                        steer_phase_ms += steer_dt_ms;
-                                        if steer_pressed {
-                                            steer_err_ms += (duty - 1.0) * steer_dt_ms;
-                                            if steer_phase_ms >= steer_min_pulse_ms && steer_err_ms <= 0.01 {
-                                                steer_pressed = false;
-                                                steer_phase_ms = 0.0;
-                                            }
-                                        } else {
-                                            steer_err_ms += duty * steer_dt_ms;
-                                            if (steer_phase_ms >= steer_min_pulse_ms && steer_err_ms >= -0.01)
-                                                || steer_phase_ms >= 72.0
-                                            {
-                                                steer_pressed = true;
-                                                steer_phase_ms = 0.0;
-                                                steer_err_ms = 0.0;
-                                            }
-                                        }
-                                        steer_err_ms = steer_err_ms.clamp(-steer_min_pulse_ms, steer_min_pulse_ms);
-                                    }
-                                }
+                            // 2. Drive A/D strictly to keep virtual wheel synced with phone angle & rotation speed
+                            let target = if roll.abs() <= 0.002 { 0.0 } else { roll.clamp(-1.0, 1.0) };
+                            steer_hold_ms += steer_dt_ms;
 
-                                if steer_pressed {
-                                    if dir < 0 {
-                                        insert_combo(&profile.motion.negative_key, &mut desired_keys);
-                                    } else {
-                                        insert_combo(&profile.motion.positive_key, &mut desired_keys);
-                                    }
-                                }
+                            let desired_dir: i8 = if target == 0.0 {
+                                0
+                            } else if target >= steer_full_lock {
+                                1
+                            } else if target <= -steer_full_lock {
+                                -1
                             } else {
-                                steer_dir = 0;
-                                steer_pressed = false;
-                                steer_phase_ms = 0.0;
-                                steer_err_ms = 0.0;
-                                steer_smooth_duty = 0.0;
-                                steer_kick_left_ms = 0.0;
+                                let err = target - sim_wheel;
+                                if target > 0.0 {
+                                    if sim_wheel < -0.02 {
+                                        1
+                                    } else if err > steer_hyst {
+                                        1
+                                    } else if err < -steer_hyst * 0.5 {
+                                        0
+                                    } else if steer_key_dir == 1 {
+                                        1
+                                    } else {
+                                        0
+                                    }
+                                } else {
+                                    if sim_wheel > 0.02 {
+                                        -1
+                                    } else if err < -steer_hyst {
+                                        -1
+                                    } else if err > steer_hyst * 0.5 {
+                                        0
+                                    } else if steer_key_dir == -1 {
+                                        -1
+                                    } else {
+                                        0
+                                    }
+                                }
+                            };
+
+                            let instant_change = target == 0.0
+                                || target.abs() >= steer_full_lock
+                                || (desired_dir != 0 && steer_key_dir != 0 && desired_dir != steer_key_dir);
+
+                            if desired_dir != steer_key_dir && (instant_change || steer_hold_ms >= steer_min_pulse_ms) {
+                                steer_key_dir = desired_dir;
+                                steer_hold_ms = 0.0;
+                            }
+
+                            if steer_key_dir < 0 {
+                                insert_combo(&profile.motion.negative_key, &mut desired_keys);
+                            } else if steer_key_dir > 0 {
+                                insert_combo(&profile.motion.positive_key, &mut desired_keys);
                             }
                         } else {
-                            steer_dir = 0;
-                            steer_pressed = false;
-                            steer_phase_ms = 0.0;
-                            steer_err_ms = 0.0;
-                            steer_smooth_duty = 0.0;
-                            steer_kick_left_ms = 0.0;
+                            sim_wheel = 0.0;
+                            steer_key_dir = 0;
+                            steer_hold_ms = 0.0;
                         }
                     }
 
