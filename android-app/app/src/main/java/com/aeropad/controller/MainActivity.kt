@@ -345,7 +345,7 @@ fun AeroPadApp(
     var showNewProfileDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
     var showCarGyroDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { CarGyroEngine.loadPrefs(context) }
+    LaunchedEffect(Unit) { CampusGlassTheme.load(context); CarGyroEngine.loadPrefs(context) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var lockReconnectEnabled by remember { mutableStateOf(prefs.getBoolean("lock_auto_reconnect", false)) }
     var showLockStartupTip by remember { mutableStateOf(!prefs.getBoolean("seen_lock_tip", false)) }
@@ -1097,7 +1097,7 @@ fun AeroPadApp(
                         if (editMode) {
                             HudChipButton(
                                 text = "DONE",
-                                bg = Color(0xFF16A34A),
+                                bg = Color(0xFF10B981),
                                 border = Color(0xFF4ADE80),
                                 onClick = {
                                     editMode = false
@@ -1190,7 +1190,7 @@ fun AeroPadApp(
                                         connecting -> "CONNECTING..."
                                         else -> "CONNECT"
                                     },
-                                    bg = if (connected) Color(0xFFDC2626) else Color(0xFF16A34A),
+                                    bg = if (connected) Color(0xFFDC2626) else Color(0xFF10B981),
                                     border = if (connected) Color(0xFFF87171) else Color(0xFF4ADE80),
                                     enabled = !connecting,
                                     onClick = {
@@ -1251,7 +1251,7 @@ fun AeroPadApp(
                                     val isActive = idx == activeIndex
                                     HudChipButton(
                                         text = if (isActive) "● ${prof.name}" else prof.name,
-                                        bg = if (isActive) Color(0xFF0284C7) else Color(0xFF111827),
+                                        bg = if (isActive) Color(0xFF4F46E5) else Color(0xFF141D31),
                                         border = if (isActive) Color(0xFF38BDF8) else Color(0xFF1F2937),
                                         textColor = if (isActive) Color.White else Color(0xFF94A3B8),
                                         onClick = {
@@ -1463,7 +1463,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = if (lockReconnectEnabled) "LOCK RECONNECT: ON" else "LOCK RECONNECT: OFF",
-                                    bg = if (lockReconnectEnabled) Color(0xFF064E3B) else Color(0xFF1E293B),
+                                    bg = if (lockReconnectEnabled) Color(0xFF063B2D) else Color(0xFF1E293B),
                                     border = if (lockReconnectEnabled) Color(0xFF10B981) else Color(0xFF64748B),
                                     onClick = {
                                         lockReconnectEnabled = !lockReconnectEnabled
@@ -1473,7 +1473,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "🚗 CAR GYRO",
-                                    bg = Color(0xFF064E3B),
+                                    bg = Color(0xFF063B2D),
                                     border = Color(0xFF34D399),
                                     onClick = {
                                         showMenu = false
@@ -1703,7 +1703,7 @@ fun AeroPadApp(
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         onClick = {
                             val clean = typeInput.trim()
                             if (clean.isNotEmpty()) {
@@ -1831,7 +1831,7 @@ fun AeroPadApp(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     HudChipButton(
                                         text = "APPLY TO CURRENT",
-                                        bg = Color(0xFF0284C7),
+                                        bg = Color(0xFF4F46E5),
                                         border = Color(0xFF38BDF8),
                                         onClick = {
                                             val built = buildPreset()
@@ -1845,7 +1845,7 @@ fun AeroPadApp(
                                     )
                                     HudChipButton(
                                         text = "+ ADD AS NEW",
-                                        bg = Color(0xFF16A34A),
+                                        bg = Color(0xFF10B981),
                                         border = Color(0xFF4ADE80),
                                         onClick = {
                                             val built = buildPreset()
@@ -1925,7 +1925,7 @@ fun AeroPadApp(
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
                         onClick = { markTutorialDone(tKey) }
                     ) { Text("Got it") }
                 },
@@ -1994,7 +1994,7 @@ fun AeroPadApp(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     enabled = !authBusy && authEmail.contains("@") && authPassword.length >= 6,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
                                     onClick = {
                                         authBusy = true
                                         authStatus = "Signing in..."
@@ -2035,7 +2035,7 @@ fun AeroPadApp(
 
                                 Button(
                                     enabled = !authBusy && authEmail.contains("@") && authPassword.length >= 6,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                                     onClick = {
                                         authBusy = true
                                         authStatus = "Creating isolated account..."
@@ -2075,7 +2075,7 @@ fun AeroPadApp(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     enabled = !authBusy,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
                                     onClick = {
                                         authBusy = true
                                         authStatus = "Backing up..."
@@ -2095,7 +2095,7 @@ fun AeroPadApp(
 
                                 Button(
                                     enabled = !authBusy,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                                     onClick = {
                                         authBusy = true
                                         authStatus = "Restoring..."
@@ -2175,7 +2175,7 @@ fun AeroPadApp(
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         onClick = {
                             lockReconnectEnabled = true
                             prefs.edit()
@@ -2238,7 +2238,7 @@ fun AeroPadApp(
                 },
                 confirmButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
                         onClick = {
                             val clean = newProfileName.trim()
                             if (clean.isNotEmpty()) {
@@ -2299,7 +2299,7 @@ fun AeroPadApp(
                 confirmButton = {
                     Button(
                         enabled = updateProgress == null,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         onClick = {
                             updateProgress = 0
                             updateScope.launch {
@@ -2466,7 +2466,7 @@ fun PremiumControlKeycap(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         if (pressed) listOf(Color(0xFF1F2937), Color(0xFF0F172A))
-                        else listOf(Color(0xFF273244), Color(0xFF111827), Color(0xFF090D16))
+                        else listOf(Color(0xFF273244), Color(0xFF141D31), Color(0xFF090D16))
                     ),
                     cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                 )
@@ -2661,7 +2661,7 @@ fun OledThumbstick(
             // 3D Concave rubberized thumbstick cap
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF2D3748), Color(0xFF111827), Color(0xFF05080F)),
+                    colors = listOf(Color(0xFF2D3748), Color(0xFF141D31), Color(0xFF05080F)),
                     center = knobCenter - Offset(knobR * 0.25f, knobR * 0.25f),
                     radius = knobR * 1.2f
                 ),
@@ -2761,7 +2761,7 @@ fun KeyboardPickerOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HudChipButton("CLEAR", Color(0xFF334155), Color(0xFF64748B)) { selectedKeys = mutableListOf() }
                 HudChipButton("CANCEL", Color(0xFF991B1B), Color(0xFFF87171)) { onDismiss() }
-                HudChipButton("APPLY", Color(0xFF16A34A), Color(0xFF4ADE80)) {
+                HudChipButton("APPLY", Color(0xFF10B981), Color(0xFF4ADE80)) {
                     if (selectedKeys.isNotEmpty()) onApply(selectedKeys.joinToString("+"))
                 }
             }
@@ -2792,7 +2792,7 @@ fun KeyboardPickerOverlay(
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(
                                     when {
-                                        active -> Color(0xFF16A34A)
+                                        active -> Color(0xFF10B981)
                                         isMouseBtn -> Color(0xFF1E1B4B)
                                         else -> Color(0xFF0F172A)
                                     }
@@ -2962,9 +2962,9 @@ fun OledSteeringWheel(
             if (abs(displayDeg) > 1f) {
                 drawArc(
                     color = when {
-                        returning -> Color(0xFF22C55E)
-                        abs(displayDeg) > 75f -> Color(0xFFEF4444)
-                        else -> Color(0xFF38BDF8)
+                        returning -> Color(0xFF10B981)
+                        abs(displayDeg) > 75f -> Color(0xFFF59E0B)
+                        else -> Color(0xFF6366F1)
                     },
                     startAngle = -90f,
                     sweepAngle = displayDeg.coerceIn(-180f, 180f),

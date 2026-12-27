@@ -1,25 +1,36 @@
 package com.aeropad.controller
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun CarGyroDialog(
@@ -31,18 +42,24 @@ fun CarGyroDialog(
     var liveLeft by remember { mutableStateOf(false) }
     var liveRight by remember { mutableStateOf(false) }
 
-    var maxLock by remember { mutableStateOf(CarGyroEngine.maxLockDeg) }
-    var deadzone by remember { mutableStateOf(CarGyroEngine.deadzoneDeg) }
-    var curve by remember { mutableStateOf(CarGyroEngine.curveExp) }
-    var leadMs by remember { mutableStateOf(CarGyroEngine.leadMs) }
-    var minFloor by remember { mutableStateOf(CarGyroEngine.minFloor) }
+    var maxLock by remember { mutableStateOf(CarGyroEngine.maxLockDeg.coerceIn(15f, 90f)) }
+    var deadzone by remember { mutableStateOf(CarGyroEngine.deadzoneDeg.coerceIn(0.5f, 5.0f)) }
+    var curve by remember { mutableStateOf(CarGyroEngine.curveExp.coerceIn(1.0f, 2.5f)) }
+    var leadMs by remember { mutableStateOf(CarGyroEngine.leadMs.coerceIn(0f, 60f)) }
     var invert by remember { mutableStateOf(CarGyroEngine.invertAxis) }
-    var maxHoldMs by remember { mutableStateOf(CarGyroEngine.maxHoldMs) }
-    var zeroOffset by remember { mutableStateOf(CarGyroEngine.zeroOffsetDeg) }
+    var unlimitedHold by remember { mutableStateOf(CarGyroEngine.maxHoldMs == 0L) }
     var presetName by remember { mutableStateOf(CarGyroEngine.activePreset) }
 
     DisposableEffect(Unit) {
+        CampusGlassTheme.load(context)
         CarGyroEngine.loadPrefs(context)
+        maxLock = CarGyroEngine.maxLockDeg.coerceIn(15f, 90f)
+        deadzone = CarGyroEngine.deadzoneDeg.coerceIn(0.5f, 5.0f)
+        curve = CarGyroEngine.curveExp.coerceIn(1.0f, 2.5f)
+        leadMs = CarGyroEngine.leadMs.coerceIn(0f, 60f)
+        invert = CarGyroEngine.invertAxis
+        unlimitedHold = CarGyroEngine.maxHoldMs == 0L
+        presetName = CarGyroEngine.activePreset
         CarGyroEngine.startPreview(context)
         onDispose { CarGyroEngine.stopPreview() }
     }
@@ -57,348 +74,410 @@ fun CarGyroDialog(
         }
     }
 
-    AlertDialog(
+    val pal = CampusGlassTheme.current
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF070B14),
-        titleContentColor = Color.White,
-        textContentColor = Color(0xFFE2E8F0),
-        title = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 375.dp),
+            radius = 22.dp,
+            borderColor = pal.indigoLight.copy(alpha = 0.55f),
+            contentPadding = PaddingValues(14.dp)
+        ) {
+            // Top Frosted Header Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        "🚗 CAR GYRO STUDIO",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        color = Color(0xFF38BDF8)
-                    )
-                    Text(
-                        "Asphalt 6-DoF Fusion • Zero-Jump Progressive Curve",
-                        fontSize = 10.sp,
-                        color = Color(0xFF94A3B8)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF064E3B))
-                        .border(1.dp, Color(0xFF10B981), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(presetName, color = Color(0xFF34D399), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(pal.indigo, pal.indigoLight))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("⚡", fontSize = 15.sp, color = Color.White)
+                    }
+                    Column {
+                        Text(
+                            "AEROPAD · CAR GYRO STUDIO",
+                            color = pal.textMain,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            "1:1 Quaternion Steering Sync • Frosted Glass UI",
+                            color = pal.textSub,
+                            fontSize = 10.sp
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassPill(
+                        text = if (CampusGlassTheme.isLightGlass) "☀ LIGHT GLASS" else "🌙 DARK GLASS",
+                        bg = pal.elevated,
+                        fg = pal.textMain,
+                        border = pal.border,
+                        onClick = { CampusGlassTheme.toggle(context) }
+                    )
+                    GlassPill(
+                        text = "● $presetName",
+                        bg = pal.emeraldBg,
+                        fg = pal.emerald,
+                        border = pal.emerald
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(pal.elevated)
+                            .border(1.dp, pal.border, CircleShape)
+                            .clickable { onDismiss() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✕", color = pal.textMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        },
-        text = {
-            Column(
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Two-Column CampusBites Modular Dashboard Grid
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 330.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .weight(1f, fill = false),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
+                // LEFT CARD: Semicircular Live Telemetry Gauge + Calibrate + Presets
+                GlassCard(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF111827))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    radius = 16.dp,
+                    contentPadding = PaddingValues(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (liveLeft) Color(0xFF0284C7) else Color(0xFF1E293B))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text("◀ A", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        val dirTxt = when {
-                            liveOut < -0.01f -> "LEFT ${(abs(liveOut) * 100).roundToInt()}%"
-                            liveOut > 0.01f -> "RIGHT ${(abs(liveOut) * 100).roundToInt()}%"
-                            else -> "CENTER (0%)"
-                        }
                         Text(
-                            "${"%.1f".format(liveAngle)}°  •  $dirTxt",
-                            color = if (abs(liveOut) > 0.01f) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                            fontSize = 12.sp,
+                            "STEERING TELEMETRY",
+                            color = pal.textSub,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (liveRight) Color(0xFF16A34A) else Color(0xFF1E293B))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text("D ▶", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        GlassPill(
+                            text = if (abs(liveOut) > 0.01f) "● TURNING" else "● CENTERED",
+                            bg = pal.emeraldBg,
+                            fg = pal.emerald,
+                            border = pal.emerald
+                        )
                     }
 
-                    Row(
+                    // Semicircular Arc Telemetry Gauge
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(Color(0xFF070B14))
-                            .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp)),
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(112.dp),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Box(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            val leftFrac = if (liveOut < 0f) abs(liveOut).coerceIn(0f, 1f) else 0f
-                            if (leftFrac > 0.01f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(leftFrac)
-                                        .fillMaxHeight()
-                                        .background(Color(0xFF38BDF8))
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 12.dp.toPx()
+                            val dia = minOf(size.width * 0.78f, size.height * 1.65f)
+                            val topLeft = Offset((size.width - dia) / 2f, size.height - dia / 2f - 6.dp.toPx())
+                            val arcSize = Size(dia, dia)
+
+                            // Track arc
+                            drawArc(
+                                color = pal.elevated,
+                                startAngle = 180f,
+                                sweepAngle = 180f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+
+                            // Active sweep from center (-90°) left or right
+                            val sweep = (liveOut * 90f).coerceIn(-90f, 90f)
+                            if (abs(sweep) > 1f) {
+                                drawArc(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color(0xFF38BDF8), pal.indigo, pal.amber)
+                                    ),
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                )
+                            }
+
+                            // Center 0° notch
+                            val cx = size.width / 2f
+                            val cy = topLeft.y
+                            drawLine(
+                                color = pal.textMain,
+                                start = Offset(cx, cy - 6.dp.toPx()),
+                                end = Offset(cx, cy + 8.dp.toPx()),
+                                strokeWidth = 2.5.dp.toPx()
+                            )
+
+                            // Tick markers at -60, -30, +30, +60
+                            val rOuter = dia / 2f + 8.dp.toPx()
+                            val rInner = dia / 2f + 2.dp.toPx()
+                            val centerPt = Offset(size.width / 2f, topLeft.y + dia / 2f)
+                            listOf(-60.0, -30.0, 30.0, 60.0).forEach { deg ->
+                                val rad = Math.toRadians(deg - 90.0)
+                                drawLine(
+                                    color = pal.textSub.copy(alpha = 0.6f),
+                                    start = Offset(
+                                        centerPt.x + (cos(rad) * rInner).toFloat(),
+                                        centerPt.y + (sin(rad) * rInner).toFloat()
+                                    ),
+                                    end = Offset(
+                                        centerPt.x + (cos(rad) * rOuter).toFloat(),
+                                        centerPt.y + (sin(rad) * rOuter).toFloat()
+                                    ),
+                                    strokeWidth = 1.5.dp.toPx()
                                 )
                             }
                         }
-                        Box(modifier = Modifier.width(2.dp).fillMaxHeight().background(Color.White))
-                        Box(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            val rightFrac = if (liveOut > 0f) abs(liveOut).coerceIn(0f, 1f) else 0f
-                            if (rightFrac > 0.01f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(rightFrac)
-                                        .fillMaxHeight()
-                                        .background(Color(0xFF22C55E))
-                                )
-                            }
-                        }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            modifier = Modifier.weight(1f).height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
-                            onClick = {
-                                CarGyroEngine.calibrateCenter(context)
-                                zeroOffset = CarGyroEngine.zeroOffsetDeg
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        ) {
+                            val dirLabel = when {
+                                liveOut < -0.01f -> "LEFT ${(abs(liveOut) * 100).roundToInt()}%"
+                                liveOut > 0.01f -> "RIGHT ${(abs(liveOut) * 100).roundToInt()}%"
+                                else -> "CENTER"
                             }
-                        ) {
-                            Text("🎯 CALIBRATE 0° (NOW)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            modifier = Modifier.height(34.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            onClick = {
-                                CarGyroEngine.resetCenter(context)
-                                zeroOffset = 0f
-                            }
-                        ) {
-                            Text("Reset (${"%.1f".format(zeroOffset)}°)", fontSize = 10.sp, color = Color(0xFF94A3B8))
-                        }
-                    }
-                }
-
-                Text("QUICK RACING PRESETS", color = Color(0xFF94A3B8), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CarGyroEngine.Preset.values().forEach { p ->
-                        val selected = presetName == p.label
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) Color(0xFF0C4A6E) else Color(0xFF111827))
-                                .border(1.dp, if (selected) Color(0xFF38BDF8) else Color(0xFF1E293B), RoundedCornerShape(8.dp))
-                                .clickable {
-                                    CarGyroEngine.applyPreset(context, p)
-                                    maxLock = p.maxLockDeg
-                                    deadzone = p.deadzoneDeg
-                                    curve = p.curveExp
-                                    leadMs = p.leadMs
-                                    minFloor = p.minFloor
-                                    maxHoldMs = p.maxHoldMs
-                                    presetName = p.label
-                                }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
                             Text(
-                                p.label,
-                                color = if (selected) Color(0xFF38BDF8) else Color(0xFFCBD5E1),
+                                "${"%+.1f".format(liveAngle)}°",
+                                color = pal.textMain,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                dirLabel,
+                                color = if (abs(liveOut) > 0.01f) pal.indigoLight else pal.textSub,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                }
 
-                GyroSliderRow(
-                    label = "Full Lock Tilt Angle",
-                    valueText = "${maxLock.roundToInt()}°",
-                    value = maxLock,
-                    range = 15f..90f
-                ) {
-                    maxLock = it
-                    CarGyroEngine.maxLockDeg = it
-                    presetName = "CUSTOM"
-                    CarGyroEngine.activePreset = presetName
-                    CarGyroEngine.savePrefs(context)
-                }
-
-                GyroSliderRow(
-                    label = "Center Deadzone",
-                    valueText = "${"%.1f".format(deadzone)}°",
-                    value = deadzone,
-                    range = 0.5f..5.0f
-                ) {
-                    deadzone = it
-                    CarGyroEngine.deadzoneDeg = it
-                    presetName = "CUSTOM"
-                    CarGyroEngine.activePreset = presetName
-                    CarGyroEngine.savePrefs(context)
-                }
-
-                GyroSliderRow(
-                    label = "Asphalt Smooth Curve",
-                    valueText = "${"%.2f".format(curve)}x",
-                    value = curve,
-                    range = 1.0f..2.5f
-                ) {
-                    curve = it
-                    CarGyroEngine.curveExp = it
-                    presetName = "CUSTOM"
-                    CarGyroEngine.activePreset = presetName
-                    CarGyroEngine.savePrefs(context)
-                }
-
-                GyroSliderRow(
-                    label = "Counter-Steer Gyro Lead",
-                    valueText = "${leadMs.roundToInt()} ms",
-                    value = leadMs,
-                    range = 0f..65f
-                ) {
-                    leadMs = it
-                    CarGyroEngine.leadMs = it
-                    presetName = "CUSTOM"
-                    CarGyroEngine.activePreset = presetName
-                    CarGyroEngine.savePrefs(context)
-                }
-
-                GyroSliderRow(
-                    label = "Low-Angle Response Floor",
-                    valueText = "${(minFloor * 100).roundToInt()}%",
-                    value = minFloor,
-                    range = 0.0f..0.35f
-                ) {
-                    minFloor = it
-                    CarGyroEngine.minFloor = it
-                    presetName = "CUSTOM"
-                    CarGyroEngine.activePreset = presetName
-                    CarGyroEngine.savePrefs(context)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val holdOptions = listOf(0L, 500L, 1000L, 2000L, 3000L)
-                    val holdTxt = if (maxHoldMs == 0L) "HOLD: ASPHALT (∞)" else "HOLD: ${maxHoldMs / 1000f}s"
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (maxHoldMs == 0L) Color(0xFF064E3B) else Color(0xFF1E293B))
-                            .border(1.dp, if (maxHoldMs == 0L) Color(0xFF10B981) else Color(0xFF475569), RoundedCornerShape(8.dp))
-                            .clickable {
-                                val next = holdOptions[(holdOptions.indexOf(maxHoldMs) + 1) % holdOptions.size]
-                                maxHoldMs = next
-                                CarGyroEngine.maxHoldMs = next
-                                CarGyroEngine.savePrefs(context)
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(holdTxt, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        GlassPill(
+                            text = "◀ A",
+                            bg = if (liveLeft) pal.indigo else pal.elevated,
+                            fg = if (liveLeft) Color.White else pal.textSub,
+                            border = if (liveLeft) pal.indigoLight else pal.border
+                        )
+                        GlassPill(
+                            text = "D ▶",
+                            bg = if (liveRight) pal.emerald else pal.elevated,
+                            fg = if (liveRight) Color.White else pal.textSub,
+                            border = if (liveRight) pal.emerald else pal.border
+                        )
                     }
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Amber Calibrate CTA
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassPill(
+                            text = "🎯 CALIBRATE 0° (NOW)",
+                            bg = pal.amberBg,
+                            fg = pal.amber,
+                            border = pal.amber,
+                            modifier = Modifier.weight(1f),
+                            onClick = { CarGyroEngine.calibrateCenter(context) }
+                        )
+                        GlassPill(
+                            text = "RESET",
+                            bg = pal.elevated,
+                            fg = pal.textSub,
+                            border = pal.border,
+                            onClick = { CarGyroEngine.resetCenter(context) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        "DRIVING PRESETS",
+                        color = pal.textSub,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CarGyroEngine.Preset.values().forEach { p ->
+                            val selected = presetName == p.label
+                            GlassPill(
+                                text = p.label,
+                                bg = if (selected) pal.indigo else pal.elevated,
+                                fg = if (selected) Color.White else pal.textSub,
+                                border = if (selected) pal.indigoLight else pal.border,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    CarGyroEngine.applyPreset(context, p)
+                                    maxLock = p.maxLockDeg.coerceIn(15f, 90f)
+                                    deadzone = p.deadzoneDeg.coerceIn(0.5f, 5.0f)
+                                    curve = p.curveExp.coerceIn(1.0f, 2.5f)
+                                    leadMs = p.leadMs.coerceIn(0f, 60f)
+                                    unlimitedHold = p.maxHoldMs == 0L
+                                    presetName = p.label
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // RIGHT CARD: Stepper Sliders + Emerald Toggles + Primary Indigo Save CTA
+                GlassCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    radius = 16.dp,
+                    contentPadding = PaddingValues(12.dp)
+                ) {
+                    Text(
+                        "MOTION & STEERING CONFIG",
+                        color = pal.textSub,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    GlassStepperSlider(
+                        label = "Full Lock Tilt Angle",
+                        valueText = "${maxLock.roundToInt()}°",
+                        value = maxLock,
+                        range = 15f..90f,
+                        step = 1f
+                    ) {
+                        maxLock = it
+                        CarGyroEngine.maxLockDeg = it
+                        presetName = "CUSTOM"
+                        CarGyroEngine.activePreset = presetName
+                        CarGyroEngine.savePrefs(context)
+                    }
+
+                    GlassStepperSlider(
+                        label = "Center Deadzone",
+                        valueText = "${"%.1f".format(deadzone)}°",
+                        value = deadzone,
+                        range = 0.5f..5.0f,
+                        step = 0.1f
+                    ) {
+                        deadzone = it
+                        CarGyroEngine.deadzoneDeg = it
+                        presetName = "CUSTOM"
+                        CarGyroEngine.activePreset = presetName
+                        CarGyroEngine.savePrefs(context)
+                    }
+
+                    GlassStepperSlider(
+                        label = "Steering Curve",
+                        valueText = "${"%.2f".format(curve)}x",
+                        value = curve,
+                        range = 1.0f..2.5f,
+                        step = 0.05f
+                    ) {
+                        curve = it
+                        CarGyroEngine.curveExp = it
+                        presetName = "CUSTOM"
+                        CarGyroEngine.activePreset = presetName
+                        CarGyroEngine.savePrefs(context)
+                    }
+
+                    GlassStepperSlider(
+                        label = "Counter-Steer Lead",
+                        valueText = "${leadMs.roundToInt()} ms",
+                        value = leadMs,
+                        range = 0f..60f,
+                        step = 5f
+                    ) {
+                        leadMs = it
+                        CarGyroEngine.leadMs = it
+                        presetName = "CUSTOM"
+                        CarGyroEngine.activePreset = presetName
+                        CarGyroEngine.savePrefs(context)
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    GlassSwitchRow(
+                        label = "Invert Steering Axis",
+                        checked = invert,
+                        onCheckedChange = {
+                            invert = it
+                            CarGyroEngine.invertAxis = it
+                            CarGyroEngine.savePrefs(context)
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    GlassSwitchRow(
+                        label = "Continuous Corner Hold (∞)",
+                        checked = unlimitedHold,
+                        onCheckedChange = {
+                            unlimitedHold = it
+                            CarGyroEngine.maxHoldMs = if (it) 0L else 1500L
+                            CarGyroEngine.savePrefs(context)
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (invert) Color(0xFF7C2D12) else Color(0xFF1E293B))
-                            .border(1.dp, if (invert) Color(0xFFF97316) else Color(0xFF475569), RoundedCornerShape(8.dp))
-                            .clickable {
-                                invert = !invert
-                                CarGyroEngine.invertAxis = invert
-                                CarGyroEngine.savePrefs(context)
-                            }
-                            .padding(vertical = 8.dp),
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(Brush.horizontalGradient(listOf(pal.indigo, pal.indigoLight)))
+                            .border(1.dp, pal.indigoLight, RoundedCornerShape(50))
+                            .clickable { onDismiss() }
+                            .padding(vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            if (invert) "INVERT: ON" else "INVERT: OFF",
+                            "✓ DONE & SAVE",
                             color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                onClick = onDismiss
-            ) {
-                Text("Done & Save", fontWeight = FontWeight.Bold)
-            }
         }
-    )
-}
-
-@Composable
-private fun GyroSliderRow(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, color = Color(0xFFCBD5E1), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Text(valueText, color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF38BDF8),
-                activeTrackColor = Color(0xFF0284C7),
-                inactiveTrackColor = Color(0xFF1E293B)
-            ),
-            modifier = Modifier.height(26.dp)
-        )
     }
 }
