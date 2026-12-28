@@ -148,7 +148,9 @@ class MainActivity : ComponentActivity() {
                     onRightStick = { x, y ->
                         udpSender.rx = (x * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
                         udpSender.ry = (y * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
-                    }
+                    },
+                    onTouchpadLeft = { pressed -> udpSender.setMouseLeft(pressed) },
+                    onTouchpadRight = { pressed -> udpSender.setMouseRight(pressed) }
                 )
             }
         }
@@ -252,7 +254,9 @@ fun AeroPadApp(
     onTouchSteer: (Boolean, Float) -> Unit,
     onButtonChange: (Int, Boolean) -> Unit,
     onLeftStick: (Float, Float) -> Unit,
-    onRightStick: (Float, Float) -> Unit
+    onRightStick: (Float, Float) -> Unit,
+    onTouchpadLeft: (Boolean) -> Unit = {},
+    onTouchpadRight: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var profiles by remember { mutableStateOf(ProfileStore.load(context)) }
@@ -676,40 +680,138 @@ fun AeroPadApp(
             val areaW = constraints.maxWidth.toFloat()
             val areaH = constraints.maxHeight.toFloat()
 
-            // Empty-space 360° camera look touchpad (active outside Edit Mode)
+            // Empty-space laptop-style touchpad: move + single/double click + tap-drag + 2-finger right click
             if (!editMode) {
                 val lookScope = rememberCoroutineScope()
+                val latestTouchLeft by rememberUpdatedState(onTouchpadLeft)
+                val latestTouchRight by rememberUpdatedState(onTouchpadRight)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) {
                             var stopJob: Job? = null
+                            var activeClickJob: Job? = null
+                            var lastTapUpMs = 0L
+                            var lastTapPos = Offset.Zero
+
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = true)
+                                val downTime = System.currentTimeMillis()
+                                val startPos = down.position
                                 var lastPos = down.position
+                                var totalMove = 0f
+                                var movedBeyondSlop = false
+                                var isDraggingHold = false
+
+                                val ignoredIds = currentEvent.changes
+                                    .filter { it.id != down.id && it.pressed && it.isConsumed }
+                                    .map { it.id }
+                                    .toSet()
+                                val touchpadIds = mutableSetOf(down.id)
+                                currentEvent.changes
+                                    .filter { it.id != down.id && it.pressed && !it.isConsumed }
+                                    .forEach { touchpadIds.add(it.id) }
+                                var maxPointers = touchpadIds.size
+
+                                val canDragOnMove = (downTime - lastTapUpMs) in 1L..260L &&
+                                    hypot(startPos.x - lastTapPos.x, startPos.y - lastTapPos.y) < 80f
+
                                 while (true) {
                                     val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id }
-                                    if (change == null || !change.pressed) break
-                                    if (!change.isConsumed) {
-                                        val dx = change.position.x - lastPos.x
-                                        val dy = change.position.y - lastPos.y
-                                        lastPos = change.position
-                                        change.consume()
-                                        if (dx != 0f || dy != 0f) {
-                                            val vx = (dx / 6f).coerceIn(-1f, 1f)
-                                            val vy = (dy / 6f).coerceIn(-1f, 1f)
-                                            onRightStick((vx * lookSensitivity).coerceIn(-1f, 1f), (vy * lookSensitivity).coerceIn(-1f, 1f))
-                                            stopJob?.cancel()
-                                            stopJob = lookScope.launch {
-                                                delay(25)
-                                                onRightStick(0f, 0f)
+                                    for (ch in event.changes) {
+                                        if (ch.id !in ignoredIds && ch.pressed && !ch.isConsumed) {
+                                            touchpadIds.add(ch.id)
+                                        }
+                                    }
+                                    val activeTouchpad = event.changes.filter { it.id in touchpadIds && it.pressed }
+                                    if (activeTouchpad.size > maxPointers) {
+                                        maxPointers = activeTouchpad.size
+                                    }
+                                    if (activeTouchpad.isEmpty()) break
+
+                                    if (maxPointers == 1) {
+                                        val change = activeTouchpad.firstOrNull { it.id == down.id }
+                                        if (change != null && !change.isConsumed) {
+                                            val dx = change.position.x - lastPos.x
+                                            val dy = change.position.y - lastPos.y
+                                            lastPos = change.position
+                                            change.consume()
+
+                                            if (dx != 0f || dy != 0f) {
+                                                totalMove += hypot(dx, dy)
+                                                val elapsed = System.currentTimeMillis() - downTime
+                                                if (totalMove > 22f) {
+                                                    movedBeyondSlop = true
+                                                    if (canDragOnMove && !isDraggingHold) {
+                                                        isDraggingHold = true
+                                                        val prev = activeClickJob
+                                                        activeClickJob = lookScope.launch {
+                                                            if (prev != null && prev.isActive) {
+                                                                prev.join()
+                                                                delay(35)
+                                                            }
+                                                            if (isDraggingHold) latestTouchLeft(true)
+                                                        }
+                                                    }
+                                                }
+                                                // Guard against micro finger wobble during quick taps
+                                                if (totalMove > 12f || elapsed >= 120L) {
+                                                    val vx = (dx / 6f).coerceIn(-1f, 1f)
+                                                    val vy = (dy / 6f).coerceIn(-1f, 1f)
+                                                    onRightStick((vx * lookSensitivity).coerceIn(-1f, 1f), (vy * lookSensitivity).coerceIn(-1f, 1f))
+                                                    stopJob?.cancel()
+                                                    stopJob = lookScope.launch {
+                                                        delay(25)
+                                                        onRightStick(0f, 0f)
+                                                    }
+                                                }
                                             }
+                                        }
+                                    } else {
+                                        activeTouchpad.forEach { if (!it.isConsumed) it.consume() }
+                                    }
+                                }
+
+                                stopJob?.cancel()
+                                onRightStick(0f, 0f)
+                                val upTime = System.currentTimeMillis()
+                                val duration = upTime - downTime
+
+                                when {
+                                    isDraggingHold -> {
+                                        isDraggingHold = false
+                                        lastTapUpMs = 0L
+                                        val prev = activeClickJob
+                                        activeClickJob = lookScope.launch {
+                                            prev?.join()
+                                            latestTouchLeft(false)
+                                        }
+                                    }
+                                    maxPointers >= 2 && duration <= 280L && totalMove < 40f -> {
+                                        lastTapUpMs = 0L
+                                        val prev = activeClickJob
+                                        activeClickJob = lookScope.launch {
+                                            prev?.join()
+                                            latestTouchRight(true)
+                                            delay(45)
+                                            latestTouchRight(false)
+                                        }
+                                    }
+                                    maxPointers == 1 && !movedBeyondSlop && duration <= 220L -> {
+                                        lastTapUpMs = upTime
+                                        lastTapPos = startPos
+                                        val prev = activeClickJob
+                                        activeClickJob = lookScope.launch {
+                                            if (prev != null && prev.isActive) {
+                                                prev.join()
+                                                delay(40)
+                                            }
+                                            latestTouchLeft(true)
+                                            delay(45)
+                                            latestTouchLeft(false)
                                         }
                                     }
                                 }
-                                stopJob?.cancel()
-                                onRightStick(0f, 0f)
                             }
                         }
                 )
@@ -823,7 +925,7 @@ fun AeroPadApp(
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(Color(0xD909101E))
-                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xD91E2B4A), RoundedCornerShape(22.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1044,7 +1146,7 @@ fun AeroPadApp(
                     .align(if (editMode && editBarBottom) Alignment.BottomCenter else Alignment.TopCenter)
                     .fillMaxWidth()
                     .background(Color(0xF2060B15))
-                    .border(1.dp, Color(0xFF1E293B))
+                    .border(1.dp, Color(0xD91E2B4A))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1063,7 +1165,7 @@ fun AeroPadApp(
                     ) {
                         val tabs = listOf(
                             Triple("CONNECT", "CONNECT", if (connected) Color(0xFF22C55E) else Color(0xFF38BDF8)),
-                            Triple("PROFILES", "PROFILES", Color(0xFF0EA5E9)),
+                            Triple("PROFILES", "PROFILES", Color(0xFF6366F1)),
                             Triple("SETTINGS", "SETTINGS", Color(0xFFA855F7)),
                             Triple("ADVANCED", "ADVANCED", Color(0xFF10B981)),
                             Triple("LAYOUT", "EDIT LAYOUT", Color(0xFFF59E0B))
@@ -1072,8 +1174,8 @@ fun AeroPadApp(
                             val isSelected = activeTab == id
                             HudChipButton(
                                 text = label,
-                                bg = if (isSelected) accent.copy(alpha = 0.25f) else Color(0xFF0F172A),
-                                border = if (isSelected) accent else Color(0xFF1E293B),
+                                bg = if (isSelected) accent.copy(alpha = 0.25f) else Color(0xEB141D31),
+                                border = if (isSelected) accent else Color(0xD91E2B4A),
                                 textColor = if (isSelected) Color.White else Color(0xFF94A3B8),
                                 onClick = {
                                     activeTab = id
@@ -1110,7 +1212,7 @@ fun AeroPadApp(
                         } else {
                             HudChipButton(
                                 text = "▶ PLAY",
-                                bg = Color(0xFF1E293B),
+                                bg = Color(0xD91E2B4A),
                                 border = Color(0xFF38BDF8),
                                 textColor = Color(0xFF38BDF8),
                                 onClick = { showMenu = false }
@@ -1125,7 +1227,7 @@ fun AeroPadApp(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF0B1221))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                        .border(1.dp, Color(0xD91E2B4A), RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     when (activeTab) {
@@ -1149,7 +1251,7 @@ fun AeroPadApp(
                                         .height(32.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(Color(0xFF050912))
-                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                                        .border(1.dp, Color(0xFF33476E), RoundedCornerShape(8.dp))
                                         .padding(horizontal = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1170,8 +1272,8 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = if (scanning) "SCANNING..." else "AUTO SCAN",
-                                    bg = Color(0xFF1E293B),
-                                    border = Color(0xFF334155),
+                                    bg = Color(0xD91E2B4A),
+                                    border = Color(0xFF33476E),
                                     enabled = !connected && !scanning,
                                     onClick = { runScan() }
                                 )
@@ -1229,8 +1331,8 @@ fun AeroPadApp(
                                 } else {
                                     HudChipButton(
                                         text = updateStatus,
-                                        bg = Color(0xFF0F172A),
-                                        border = Color(0xFF334155),
+                                        bg = Color(0xEB141D31),
+                                        border = Color(0xFF33476E),
                                         textColor = if (checkingUpdate) Color(0xFF38BDF8) else Color(0xFF94A3B8),
                                         enabled = !checkingUpdate,
                                         onClick = { checkUpdatesNow(reopenDialog = true) }
@@ -1289,8 +1391,8 @@ fun AeroPadApp(
                             ) {
                                 HudChipButton(
                                     text = if (activeProfile.motion.enabled) "TILT STEER: ON" else "TILT STEER: OFF",
-                                    bg = if (activeProfile.motion.enabled) Color(0xFF0369A1) else Color(0xFF1E293B),
-                                    border = if (activeProfile.motion.enabled) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    bg = if (activeProfile.motion.enabled) Color(0xFF0369A1) else Color(0xD91E2B4A),
+                                    border = if (activeProfile.motion.enabled) Color(0xFF38BDF8) else Color(0xFF33476E),
                                     onClick = {
                                         val m = activeProfile.motion
                                         updateActiveProfile { it.copy(motion = m.copy(enabled = !m.enabled)) }
@@ -1300,7 +1402,7 @@ fun AeroPadApp(
                                 if (activeProfile.motion.enabled) {
                                     HudChipButton(
                                         text = "SENS -",
-                                        bg = Color(0xFF1E293B),
+                                        bg = Color(0xD91E2B4A),
                                         border = Color(0xFF475569),
                                         onClick = {
                                             val nextS = (((activeProfile.motion.sensitivity - 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
@@ -1309,7 +1411,7 @@ fun AeroPadApp(
                                     )
                                     HudChipButton(
                                         text = "SENS ${"%.1f".format(activeProfile.motion.sensitivity)}x",
-                                        bg = Color(0xFF0F172A),
+                                        bg = Color(0xEB141D31),
                                         border = Color(0xFF38BDF8),
                                         textColor = Color(0xFF38BDF8),
                                         onClick = {
@@ -1318,7 +1420,7 @@ fun AeroPadApp(
                                     )
                                     HudChipButton(
                                         text = "SENS +",
-                                        bg = Color(0xFF1E293B),
+                                        bg = Color(0xD91E2B4A),
                                         border = Color(0xFF475569),
                                         onClick = {
                                             val nextS = (((activeProfile.motion.sensitivity + 0.1f) * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.5f)
@@ -1327,8 +1429,8 @@ fun AeroPadApp(
                                     )
                                     HudChipButton(
                                         text = if (activeProfile.motion.invert) "INVERT: ON" else "INVERT: OFF",
-                                        bg = if (activeProfile.motion.invert) Color(0xFF9A3412) else Color(0xFF1E293B),
-                                        border = if (activeProfile.motion.invert) Color(0xFFFB923C) else Color(0xFF334155),
+                                        bg = if (activeProfile.motion.invert) Color(0xFF9A3412) else Color(0xD91E2B4A),
+                                        border = if (activeProfile.motion.invert) Color(0xFFFB923C) else Color(0xFF33476E),
                                         onClick = {
                                             val m = activeProfile.motion
                                             updateActiveProfile { it.copy(motion = m.copy(invert = !m.invert)) }
@@ -1336,12 +1438,12 @@ fun AeroPadApp(
                                     )
                                 }
 
-                                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Color(0xFF334155)))
+                                Box(modifier = Modifier.width(1.dp).height(20.dp).background(Color(0xFF33476E)))
 
                                 HudChipButton(
                                     text = "L-STICK: ${activeProfile.leftStick.mode.uppercase()}",
-                                    bg = if (activeProfile.leftStick.enabled) Color(0xFF0C4A6E) else Color(0xFF0F172A),
-                                    border = if (activeProfile.leftStick.enabled) Color(0xFF38BDF8) else Color(0xFF334155),
+                                    bg = if (activeProfile.leftStick.enabled) Color(0xFF0C4A6E) else Color(0xEB141D31),
+                                    border = if (activeProfile.leftStick.enabled) Color(0xFF38BDF8) else Color(0xFF33476E),
                                     onClick = {
                                         val (en, mode) = nextStickMode(activeProfile.leftStick.mode)
                                         updateActiveProfile { it.copy(leftStick = it.leftStick.copy(enabled = en, mode = mode)) }
@@ -1350,8 +1452,8 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "R-STICK: ${activeProfile.rightStick.mode.uppercase()}",
-                                    bg = if (activeProfile.rightStick.enabled) Color(0xFF4C1D95) else Color(0xFF0F172A),
-                                    border = if (activeProfile.rightStick.enabled) Color(0xFFA855F7) else Color(0xFF334155),
+                                    bg = if (activeProfile.rightStick.enabled) Color(0xFF4C1D95) else Color(0xEB141D31),
+                                    border = if (activeProfile.rightStick.enabled) Color(0xFFA855F7) else Color(0xFF33476E),
                                     onClick = {
                                         val (en, mode) = nextStickMode(activeProfile.rightStick.mode)
                                         updateActiveProfile { it.copy(rightStick = it.rightStick.copy(enabled = en, mode = mode)) }
@@ -1360,7 +1462,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = if (autoRotate) "ROTATE: AUTO" else "ROTATE: LOCK",
-                                    bg = Color(0xFF1E293B),
+                                    bg = Color(0xD91E2B4A),
                                     border = Color(0xFF475569),
                                     onClick = onToggleRotate
                                 )
@@ -1401,7 +1503,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "APP BATTERY SETTINGS",
-                                    bg = Color(0xFF1E293B),
+                                    bg = Color(0xD91E2B4A),
                                     border = Color(0xFF38BDF8),
                                     onClick = {
                                         val intent = Intent(
@@ -1414,7 +1516,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = if (autoSwitchDriving) "AUTO CAR SWITCH (F): ON" else "AUTO CAR SWITCH (F): OFF",
-                                    bg = if (autoSwitchDriving) Color(0xFF14532D) else Color(0xFF1E293B),
+                                    bg = if (autoSwitchDriving) Color(0xFF14532D) else Color(0xD91E2B4A),
                                     border = if (autoSwitchDriving) Color(0xFF4ADE80) else Color(0xFF475569),
                                     onClick = {
                                         autoSwitchDriving = !autoSwitchDriving
@@ -1424,7 +1526,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "RESET TUTORIALS",
-                                    bg = Color(0xFF1E293B),
+                                    bg = Color(0xD91E2B4A),
                                     border = Color(0xFF64748B),
                                     onClick = {
                                         prefs.edit()
@@ -1452,7 +1554,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "CONTACT VPIQ",
-                                    bg = Color(0xFF1E293B),
+                                    bg = Color(0xD91E2B4A),
                                     border = Color(0xFF38BDF8),
                                     onClick = {
                                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://vpiq-official.vercel.app"))
@@ -1463,7 +1565,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = if (lockReconnectEnabled) "LOCK RECONNECT: ON" else "LOCK RECONNECT: OFF",
-                                    bg = if (lockReconnectEnabled) Color(0xFF063B2D) else Color(0xFF1E293B),
+                                    bg = if (lockReconnectEnabled) Color(0xFF063B2D) else Color(0xD91E2B4A),
                                     border = if (lockReconnectEnabled) Color(0xFF10B981) else Color(0xFF64748B),
                                     onClick = {
                                         lockReconnectEnabled = !lockReconnectEnabled
@@ -1483,7 +1585,7 @@ fun AeroPadApp(
 
                                 HudChipButton(
                                     text = "WI-FI SETTINGS",
-                                    bg = Color(0xFF1E293B),
+                                    bg = Color(0xD91E2B4A),
                                     border = Color(0xFF475569),
                                     onClick = {
                                         val intent = Intent(Settings.ACTION_WIFI_SETTINGS)
@@ -1504,7 +1606,7 @@ fun AeroPadApp(
                             ) {
                                 HudChipButton(
                                     text = "↕ DOCK BAR",
-                                    bg = Color(0xFF334155),
+                                    bg = Color(0xFF33476E),
                                     border = Color(0xFF64748B),
                                     onClick = { editBarBottom = !editBarBottom }
                                 )
@@ -1535,7 +1637,7 @@ fun AeroPadApp(
                                 if (selectedItemId == "wheel") {
                                     HudChipButton(
                                         text = "WHEEL +",
-                                        bg = Color(0xFF1E293B),
+                                        bg = Color(0xD91E2B4A),
                                         border = Color(0xFF38BDF8),
                                         onClick = {
                                             updateActiveProfile { prof ->
@@ -1546,7 +1648,7 @@ fun AeroPadApp(
                                     )
                                     HudChipButton(
                                         text = "WHEEL -",
-                                        bg = Color(0xFF1E293B),
+                                        bg = Color(0xD91E2B4A),
                                         border = Color(0xFF38BDF8),
                                         onClick = {
                                             updateActiveProfile { prof ->
@@ -1573,7 +1675,7 @@ fun AeroPadApp(
                                         )
                                         HudChipButton(
                                             text = "SHAPE: ${selBtn.shape.uppercase()}",
-                                            bg = Color(0xFF1E293B),
+                                            bg = Color(0xD91E2B4A),
                                             border = Color(0xFF38BDF8),
                                             onClick = {
                                                 val nextShape = nextButtonShape(selBtn.shape)
@@ -1586,7 +1688,7 @@ fun AeroPadApp(
                                         )
                                         HudChipButton(
                                             text = "SIZE +",
-                                            bg = Color(0xFF1E293B),
+                                            bg = Color(0xD91E2B4A),
                                             border = Color(0xFF64748B),
                                             onClick = {
                                                 updateActiveProfile { prof ->
@@ -1601,7 +1703,7 @@ fun AeroPadApp(
                                         )
                                         HudChipButton(
                                             text = "SIZE -",
-                                            bg = Color(0xFF1E293B),
+                                            bg = Color(0xD91E2B4A),
                                             border = Color(0xFF64748B),
                                             onClick = {
                                                 updateActiveProfile { prof ->
@@ -1645,7 +1747,7 @@ fun AeroPadApp(
         if (showTypeDialog) {
             AlertDialog(
                 onDismissRequest = { showTypeDialog = false },
-                containerColor = Color(0xFF0F172A),
+                containerColor = Color(0xEB141D31),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFCBD5E1),
                 title = { Text("Type Word or Cheat Code", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
@@ -1664,7 +1766,7 @@ fun AeroPadApp(
                             label = { Text("Enter text or cheat code (e.g. HESOYAM)") },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color(0xFF38BDF8),
-                                unfocusedBorderColor = Color(0xFF334155),
+                                unfocusedBorderColor = Color(0xFF33476E),
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White
                             )
@@ -1687,8 +1789,8 @@ fun AeroPadApp(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF1E293B))
-                                        .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
+                                        .background(Color(0xD91E2B4A))
+                                        .border(1.dp, Color(0xFF33476E), RoundedCornerShape(8.dp))
                                         .clickable {
                                             onSendText(ipText.trim(), item, typeAutoEnter)
                                             showTypeDialog = false
@@ -1805,7 +1907,7 @@ fun AeroPadApp(
 
             AlertDialog(
                 onDismissRequest = { showPresetsDialog = false },
-                containerColor = Color(0xFF0F172A),
+                containerColor = Color(0xEB141D31),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFCBD5E1),
                 title = { Text("Preset Profiles", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
@@ -1822,8 +1924,8 @@ fun AeroPadApp(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
+                                    .background(Color(0xD91E2B4A))
+                                    .border(1.dp, Color(0xFF33476E), RoundedCornerShape(10.dp))
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -1909,7 +2011,7 @@ fun AeroPadApp(
 
             AlertDialog(
                 onDismissRequest = { markTutorialDone(tKey) },
-                containerColor = Color(0xFF0F172A),
+                containerColor = Color(0xEB141D31),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFCBD5E1),
                 title = { Text(tTitle, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
@@ -1973,7 +2075,7 @@ fun AeroPadApp(
                                 label = { Text("Email") },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Color(0xFF38BDF8),
-                                    unfocusedBorderColor = Color(0xFF334155),
+                                    unfocusedBorderColor = Color(0xFF33476E),
                                     focusedTextColor = Color.White,
                                     unfocusedTextColor = Color.White
                                 )
@@ -1986,7 +2088,7 @@ fun AeroPadApp(
                                 label = { Text("Password (min 6 chars)") },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Color(0xFF38BDF8),
-                                    unfocusedBorderColor = Color(0xFF334155),
+                                    unfocusedBorderColor = Color(0xFF33476E),
                                     focusedTextColor = Color.White,
                                     unfocusedTextColor = Color.White
                                 )
@@ -2190,7 +2292,7 @@ fun AeroPadApp(
                 },
                 dismissButton = {
                     Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF33476E)),
                         onClick = {
                             lockReconnectEnabled = false
                             prefs.edit()
@@ -2218,7 +2320,7 @@ fun AeroPadApp(
         if (showNewProfileDialog) {
             AlertDialog(
                 onDismissRequest = { showNewProfileDialog = false },
-                containerColor = Color(0xFF0F172A),
+                containerColor = Color(0xEB141D31),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFCBD5E1),
                 title = { Text("Create Game Profile", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
@@ -2230,7 +2332,7 @@ fun AeroPadApp(
                         label = { Text("Profile Name (e.g. Asphalt Legends)") },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color(0xFF38BDF8),
-                            unfocusedBorderColor = Color(0xFF334155),
+                            unfocusedBorderColor = Color(0xFF33476E),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White
                         )
@@ -2271,7 +2373,7 @@ fun AeroPadApp(
         if (autoRel != null && !dismissedUpdate) {
             AlertDialog(
                 onDismissRequest = { if (updateProgress == null) dismissedUpdate = true },
-                containerColor = Color(0xFF0F172A),
+                containerColor = Color(0xEB141D31),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFCBD5E1),
                 title = {
@@ -2290,7 +2392,7 @@ fun AeroPadApp(
                                 progress = { pct / 100f },
                                 modifier = Modifier.fillMaxWidth(),
                                 color = Color(0xFF22C55E),
-                                trackColor = Color(0xFF1E293B)
+                                trackColor = Color(0xD91E2B4A)
                             )
                             Text("Downloading update... $pct%", fontSize = 12.sp, color = Color(0xFF94A3B8))
                         }
@@ -2358,9 +2460,9 @@ fun HudChipButton(
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (enabled) bg else bg.copy(alpha = 0.6f))
-            .border(1.dp, if (enabled) border else border.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
+            .border(1.dp, if (enabled) border else border.copy(alpha = 0.4f), RoundedCornerShape(50))
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
@@ -2408,17 +2510,17 @@ fun PremiumControlKeycap(
         lbl in setOf("GAS", "BRK", "BRAKE", "DRIFT", "ACCEL")
 
     val shape = when {
-        isPedal -> RoundedCornerShape(10.dp)
+        isPedal -> RoundedCornerShape(18.dp)
         btn.shape == "circle" -> CircleShape
         btn.shape == "pill" -> RoundedCornerShape(50)
-        else -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(18.dp)
     }
 
     val borderColor = when {
         selected -> Color(0xFF38BDF8)
         editMode -> Color(0xFFF59E0B)
         pressed -> accent
-        isPedal -> Color(0xFF334155)
+        isPedal -> Color(0xFF33476E)
         else -> accent.copy(alpha = 0.42f)
     }
 
@@ -2465,8 +2567,8 @@ fun PremiumControlKeycap(
                 val h = size.height
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        if (pressed) listOf(Color(0xFF1F2937), Color(0xFF0F172A))
-                        else listOf(Color(0xFF273244), Color(0xFF141D31), Color(0xFF090D16))
+                        if (pressed) listOf(Color(0xFF1F2937), Color(0xEB141D31))
+                        else listOf(Color(0xFF273244), Color(0xFF141D31), Color(0xFF0B1120))
                     ),
                     cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                 )
@@ -2651,7 +2753,7 @@ fun OledThumbstick(
                 color = when {
                     editMode -> Color(0xFFF59E0B)
                     active -> accentColor
-                    else -> Color(0xFF1E293B)
+                    else -> Color(0xD91E2B4A)
                 },
                 radius = outerR,
                 center = center,
@@ -2670,7 +2772,7 @@ fun OledThumbstick(
             )
             // Inner concave dish ring
             drawCircle(
-                color = Color(0xFF090D16),
+                color = Color(0xFF0B1120),
                 radius = knobR * 0.72f,
                 center = knobCenter
             )
@@ -2681,7 +2783,7 @@ fun OledThumbstick(
                 style = Stroke(width = 2.2f)
             )
             drawCircle(
-                color = if (active) accentColor.copy(alpha = 0.8f) else Color(0xFF334155),
+                color = if (active) accentColor.copy(alpha = 0.8f) else Color(0xFF33476E),
                 radius = knobR,
                 center = knobCenter,
                 style = Stroke(width = 2f)
@@ -2759,7 +2861,7 @@ fun KeyboardPickerOverlay(
                 fontWeight = FontWeight.Bold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HudChipButton("CLEAR", Color(0xFF334155), Color(0xFF64748B)) { selectedKeys = mutableListOf() }
+                HudChipButton("CLEAR", Color(0xFF33476E), Color(0xFF64748B)) { selectedKeys = mutableListOf() }
                 HudChipButton("CANCEL", Color(0xFF991B1B), Color(0xFFF87171)) { onDismiss() }
                 HudChipButton("APPLY", Color(0xFF10B981), Color(0xFF4ADE80)) {
                     if (selectedKeys.isNotEmpty()) onApply(selectedKeys.joinToString("+"))
@@ -2794,10 +2896,10 @@ fun KeyboardPickerOverlay(
                                     when {
                                         active -> Color(0xFF10B981)
                                         isMouseBtn -> Color(0xFF1E1B4B)
-                                        else -> Color(0xFF0F172A)
+                                        else -> Color(0xEB141D31)
                                     }
                                 )
-                                .border(1.dp, if (active) Color(0xFF4ADE80) else Color(0xFF334155), RoundedCornerShape(7.dp))
+                                .border(1.dp, if (active) Color(0xFF4ADE80) else Color(0xFF33476E), RoundedCornerShape(7.dp))
                                 .clickable { toggleKey(code) },
                             contentAlignment = Alignment.Center
                         ) {
@@ -2976,9 +3078,9 @@ fun OledSteeringWheel(
             }
 
             // 3 Brushed metallic racing spokes (drawn behind rim for 3D depth)
-            drawLine(color = Color(0xFF334155), start = rot(-rimR + 6f, 4f), end = rot(rimR - 6f, 4f), strokeWidth = 14f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF33476E), start = rot(-rimR + 6f, 4f), end = rot(rimR - 6f, 4f), strokeWidth = 14f, cap = StrokeCap.Round)
             drawLine(color = Color(0xFF94A3B8), start = rot(-rimR + 10f, 4f), end = rot(rimR - 10f, 4f), strokeWidth = 5f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF334155), start = center, end = rot(0f, rimR - 6f), strokeWidth = 15f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF33476E), start = center, end = rot(0f, rimR - 6f), strokeWidth = 15f, cap = StrokeCap.Round)
             drawLine(color = Color(0xFF94A3B8), start = center, end = rot(0f, rimR - 10f), strokeWidth = 5f, cap = StrokeCap.Round)
 
             // 3D Dark leather/carbon outer rim with specular bevel
@@ -2988,7 +3090,7 @@ fun OledSteeringWheel(
 
             // 9 & 3 o'clock sculpted racing grip bolsters
             drawArc(
-                color = Color(0xFF334155),
+                color = Color(0xFF33476E),
                 startAngle = displayDeg - 28f,
                 sweepAngle = 56f,
                 useCenter = false,
@@ -2997,7 +3099,7 @@ fun OledSteeringWheel(
                 style = Stroke(width = 21f, cap = StrokeCap.Round)
             )
             drawArc(
-                color = Color(0xFF334155),
+                color = Color(0xFF33476E),
                 startAngle = displayDeg + 152f,
                 sweepAngle = 56f,
                 useCenter = false,

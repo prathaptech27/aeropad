@@ -318,6 +318,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 insert_combo(&ctrl.key, &mut desired_keys);
                             }
                         }
+                        // Laptop-style touchpad clicks via packet flags (bit 0 = Left, bit 1 = Right)
+                        if (pkt.flags & 0x01) != 0 {
+                            insert_combo("MouseLeft", &mut desired_keys);
+                        }
+                        if (pkt.flags & 0x02) != 0 {
+                            insert_combo("MouseRight", &mut desired_keys);
+                        }
 
                         process_stick(&profile.left_stick, pkt.lx, pkt.ly, &mut desired_keys, &mut mx, &mut my);
                         if pkt.rx != 0 || pkt.ry != 0 {

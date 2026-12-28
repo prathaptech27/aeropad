@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 class UdpSender(private val context: Context? = null) {
     private val running = AtomicBoolean(false)
     private val buttonsMask = AtomicInteger(0)
+    private val mouseFlags = AtomicInteger(0)
     private val lastAckMs = AtomicLong(0L)
     private val isLiveFlag = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -53,6 +54,17 @@ class UdpSender(private val context: Context? = null) {
             if (buttonsMask.compareAndSet(prev, next)) break
         }
     }
+
+    private fun setMouseFlag(bit: Int, pressed: Boolean) {
+        while (true) {
+            val prev = mouseFlags.get()
+            val next = if (pressed) prev or bit else prev and bit.inv()
+            if (mouseFlags.compareAndSet(prev, next)) break
+        }
+    }
+
+    fun setMouseLeft(pressed: Boolean) = setMouseFlag(0x01, pressed)
+    fun setMouseRight(pressed: Boolean) = setMouseFlag(0x02, pressed)
 
     @Suppress("DEPRECATION")
     private fun acquireLocks() {
@@ -162,7 +174,7 @@ class UdpSender(private val context: Context? = null) {
                     buf.clear()
                     buf.putShort(0x4150.toShort())
                     buf.put(1.toByte())
-                    buf.put(0.toByte())
+                    buf.put(mouseFlags.get().toByte())
                     buf.putInt(seq++)
                     buf.putInt(buttonsMask.get())
                     buf.putShort(lx)
@@ -236,6 +248,7 @@ class UdpSender(private val context: Context? = null) {
         ackThread = null
         releaseLocks()
         buttonsMask.set(0)
+        mouseFlags.set(0)
         lx = 0; ly = 0; rx = 0; ry = 0; gyroRoll = 0
         mainHandler.post { onPingUpdated?.invoke(-1) }
     }
