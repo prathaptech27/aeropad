@@ -251,18 +251,25 @@ object CarGyroEngine {
             val dt = ((nowNs - prevTimestampNs) / 1_000_000_000.0).toFloat().coerceIn(0.002f, 0.1f)
             prevTimestampNs = nowNs
 
-            // Bounded subconscious posture-drift tracker:
-            // Absorbs gradual wrist drift up to ±12° when holding steady on straights;
-            // freezes immediately during corners (>14° or rotating >4°/s).
+            // Drift compensation is allowed ONLY inside the neutral dead-zone.
+            // The previous ±12° tracker could slowly learn an intentional cornering
+            // angle as the new centre, causing the car to straighten while the player
+            // was still holding the phone tilted.
             val offsetFromTrim = horizonDeg - adaptiveTrimDeg
-            if (abs(horizonDeg) <= 14.0f && abs(offsetFromTrim) <= 12.0f && abs(dxHat) < 4.0f) {
+            val trimSafeZone = (deadzoneDeg.coerceIn(0.5f, 8.0f) * 0.65f)
+                .coerceIn(0.5f, 3.0f)
+            if (abs(offsetFromTrim) <= trimSafeZone && abs(dxHat) < 1.5f) {
                 steadyHoldSec = (steadyHoldSec + dt).coerceAtMost(5.0f)
                 if (steadyHoldSec >= 1.5f) {
-                    val targetTrim = horizonDeg.coerceIn(-12.0f, 12.0f)
-                    val step = (targetTrim - adaptiveTrimDeg).coerceIn(-1.5f * dt, 1.5f * dt)
-                    adaptiveTrimDeg = (adaptiveTrimDeg + step).coerceIn(-12.0f, 12.0f)
+                    val targetTrim = horizonDeg.coerceIn(
+                        adaptiveTrimDeg - trimSafeZone,
+                        adaptiveTrimDeg + trimSafeZone
+                    )
+                    val step = (targetTrim - adaptiveTrimDeg).coerceIn(-0.8f * dt, 0.8f * dt)
+                    adaptiveTrimDeg += step
                 }
             } else {
+                // Freeze trim immediately as soon as intentional steering begins.
                 steadyHoldSec = 0f
             }
 
