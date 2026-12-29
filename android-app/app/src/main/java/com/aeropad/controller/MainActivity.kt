@@ -1,5 +1,7 @@
 package com.aeropad.controller
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import android.content.pm.ActivityInfo
 import android.content.Context
 import android.content.Intent
@@ -429,6 +431,12 @@ fun AeroPadApp(
         }
     }
     var newProfileName by remember { mutableStateOf("") }
+    var showKeyVault by remember { mutableStateOf(false) }
+    var vaultReplaceMode by remember { mutableStateOf(false) }
+    var actionFxEnabled by remember { mutableStateOf(prefs.getBoolean("action_fx_enabled", true)) }
+    LaunchedEffect(actionFxEnabled) {
+        RoyalKeyVault.actionFxEnabled = actionFxEnabled
+    }
 
     var pendingUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var updateStatus by remember { mutableStateOf("LATEST v${AppUpdater.currentVersion(context)}") }
@@ -1612,6 +1620,74 @@ fun AeroPadApp(
                                     onClick = { editBarBottom = !editBarBottom }
                                 )
                                 HudChipButton(
+                                    text = "ROYAL VAULT",
+                                    bg = Color(0xFF4F46E5),
+                                    border = Color(0xFFFACC15),
+                                    onClick = {
+                                        vaultReplaceMode = false
+                                        showKeyVault = true
+                                    }
+                                )
+                                HudChipButton(
+                                    text = if (actionFxEnabled) "FX: ON" else "GLOW ONLY",
+                                    bg = if (actionFxEnabled) Color(0xFF6D28D9) else Color(0xFF1E293B),
+                                    border = if (actionFxEnabled) Color(0xFFA855F7) else Color(0xFF64748B),
+                                    onClick = {
+                                        actionFxEnabled = !actionFxEnabled
+                                        prefs.edit().putBoolean("action_fx_enabled", actionFxEnabled).apply()
+                                    }
+                                )
+                                if (showKeyVault) {
+                                    androidx.compose.ui.window.Dialog(
+                                        onDismissRequest = { showKeyVault = false },
+                                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                                    ) {
+                                        RoyalKeyVaultDialog(
+                                            onDismiss = { showKeyVault = false },
+                                            onSelectTemplate = { tpl ->
+                                                val targetId = selectedItemId
+                                                if (vaultReplaceMode && targetId != null && targetId != "wheel") {
+                                                    updateActiveProfile { prof ->
+                                                        prof.copy(
+                                                            controls = prof.controls.map { c ->
+                                                                if (c.id == targetId) {
+                                                                    c.copy(
+                                                                        label = tpl.label,
+                                                                        icon = tpl.iconId,
+                                                                        fx = tpl.fx.id,
+                                                                        colorHex = tpl.colorLong,
+                                                                        shape = if (tpl.preferCircle) "circle" else "rect"
+                                                                    )
+                                                                } else c
+                                                            }
+                                                        )
+                                                    }
+                                                } else {
+                                                    val used = activeProfile.controls.map { it.bitIndex }.toSet()
+                                                    val nextBit = (0..31).firstOrNull { it !in used } ?: activeProfile.controls.size
+                                                    val newBtn = ControlButton(
+                                                        id = "${tpl.iconId}_${System.currentTimeMillis() % 10000}",
+                                                        bitIndex = nextBit,
+                                                        label = tpl.label,
+                                                        key = tpl.defaultKey,
+                                                        x = 0.44f,
+                                                        y = 0.42f,
+                                                        width = if (tpl.preferCircle) 0.088f else 0.115f,
+                                                        height = if (tpl.preferCircle) 0.145f else 0.125f,
+                                                        colorHex = tpl.colorLong,
+                                                        shape = if (tpl.preferCircle) "circle" else "rect",
+                                                        icon = tpl.iconId,
+                                                        fx = tpl.fx.id
+                                                    )
+                                                    updateActiveProfile { it.copy(controls = it.controls + newBtn) }
+                                                    selectedItemId = newBtn.id
+                                                }
+                                                showKeyVault = false
+                                            }
+                                        )
+                                    }
+                                }
+                                HudChipButton(
                                     text = "+ ADD KEY",
                                     bg = Color(0xFF0F766E),
                                     border = Color(0xFF2DD4BF),
@@ -1661,6 +1737,32 @@ fun AeroPadApp(
                                 } else {
                                     val selBtn = selectedItemId?.let { id -> activeProfile.controls.firstOrNull { it.id == id } }
                                     if (selBtn != null) {
+                                        HudChipButton(
+                                            text = "ICON",
+                                            bg = Color(0xFF312E81),
+                                            border = Color(0xFFFACC15),
+                                            onClick = {
+                                                vaultReplaceMode = true
+                                                showKeyVault = true
+                                            }
+                                        )
+                                        val curFx = KeyFxType.fromId(selBtn.fx)
+                                        HudChipButton(
+                                            text = "FX: ${curFx.id.uppercase()}",
+                                            bg = Color(0xFF4C1D95),
+                                            border = Color(0xFFC084FC),
+                                            onClick = {
+                                                val allFx = KeyFxType.entries
+                                                val nextFx = allFx[(allFx.indexOf(curFx) + 1) % allFx.size]
+                                                updateActiveProfile { prof ->
+                                                    prof.copy(
+                                                        controls = prof.controls.map { c ->
+                                                            if (c.id == selBtn.id) c.copy(fx = nextFx.id) else c
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        )
                                         HudChipButton(
                                             text = "COLOR",
                                             bg = resolveVibrantAccent(selBtn).copy(alpha = 0.35f),
@@ -2507,8 +2609,9 @@ fun PremiumControlKeycap(
 
     val cid = btn.id.trim().lowercase()
     val lbl = btn.label.trim().uppercase()
-    val isPedal = cid in setOf("gas", "brake", "hbrake", "b0", "b1", "b2") ||
-        lbl in setOf("GAS", "BRK", "BRAKE", "DRIFT", "ACCEL")
+    val isPedal = (cid in setOf("gas", "brake", "hbrake", "b0", "b1", "b2") ||
+        lbl in setOf("GAS", "BRK", "BRAKE", "DRIFT", "ACCEL")) &&
+        (btn.icon.isBlank() || btn.icon in setOf("gas", "brake", "drift"))
 
     val shape = when {
         isPedal -> RoundedCornerShape(18.dp)
@@ -2517,21 +2620,35 @@ fun PremiumControlKeycap(
         else -> RoundedCornerShape(18.dp)
     }
 
+    val keyScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && !editMode) 0.92f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "royalKeyScale"
+    )
+    val fxType = KeyFxType.fromId(btn.fx)
+    val resolvedIcon = btn.icon.ifBlank { RoyalKeyVault.inferIconId(btn.label, btn.key) ?: "" }
+    val isSymbolicLabel = btn.label in setOf("△", "○", "✕", "□", "▲", "▼", "◀", "▶", "◁", "▷", "▽")
+    val minSideDp = if (widthDp < heightDp) widthDp else heightDp
+
     val borderColor = when {
         selected -> Color(0xFF38BDF8)
         editMode -> Color(0xFFF59E0B)
-        pressed -> accent
-        isPedal -> Color(0xFF33476E)
-        else -> accent.copy(alpha = 0.42f)
+        pressed -> Color.White.copy(alpha = 0.92f)
+        isPedal -> accent.copy(alpha = 0.45f)
+        else -> accent.copy(alpha = 0.52f)
     }
 
     Box(
         modifier = Modifier
             .offset { IntOffset(pxX, pxY) }
             .size(widthDp, heightDp)
+            .graphicsLayer {
+                scaleX = keyScale
+                scaleY = keyScale
+            }
             .clip(shape)
             .border(
-                width = if (pressed || selected || editMode) 2.dp else 1.2.dp,
+                width = if (pressed || selected || editMode) 2.2.dp else 1.3.dp,
                 color = borderColor,
                 shape = shape
             )
@@ -2562,25 +2679,22 @@ fun PremiumControlKeycap(
         contentAlignment = Alignment.Center
     ) {
         if (isPedal) {
-            // Realistic metallic racing pedal with horizontal rubber grip treads + top LED bar
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        if (pressed) listOf(Color(0xFF1F2937), Color(0xEB141D31))
+                        if (pressed) listOf(accent.copy(alpha = 0.35f), Color(0xFF1F2937), Color(0xEB141D31))
                         else listOf(Color(0xFF273244), Color(0xFF141D31), Color(0xFF0B1120))
                     ),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
                 )
-                // Top glowing status LED bar
                 drawRoundRect(
-                    color = if (pressed) accent else accent.copy(alpha = 0.55f),
+                    color = if (pressed) Color.White else accent.copy(alpha = 0.65f),
                     topLeft = Offset(w * 0.16f, h * 0.05f),
                     size = Size(w * 0.68f, 4.dp.toPx()),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 )
-                // Horizontal metallic pedal grip grooves
                 val grooveCount = 7
                 val startY = h * 0.18f
                 val endY = h * 0.80f
@@ -2595,7 +2709,7 @@ fun PremiumControlKeycap(
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = if (pressed) 0.18f else 0.10f),
+                        color = Color.White.copy(alpha = if (pressed) 0.28f else 0.10f),
                         start = Offset(w * 0.16f, gy + 1.5.dp.toPx()),
                         end = Offset(w * 0.84f, gy + 1.5.dp.toPx()),
                         strokeWidth = 1.dp.toPx(),
@@ -2603,6 +2717,14 @@ fun PremiumControlKeycap(
                     )
                 }
             }
+            RoyalKeyFxOverlay(
+                pressed = pressed && !editMode,
+                accent = accent,
+                fxType = if (btn.fx.isNotBlank() && btn.fx != "glow") fxType else if (lbl == "BRAKE" || lbl == "BRK") KeyFxType.GLOW else KeyFxType.FLAME,
+                fxEnabled = RoyalKeyVault.actionFxEnabled,
+                isCircle = false,
+                modifier = Modifier.fillMaxSize()
+            )
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2624,30 +2746,58 @@ fun PremiumControlKeycap(
                 }
             }
         } else {
-            // Sleek dark-well console keycap with subtle radial depth & glowing neon icon
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
                             colors = if (pressed) {
-                                listOf(accent.copy(alpha = 0.55f), Color(0xE6080D18))
+                                listOf(accent.copy(alpha = 0.72f), Color(0xE60B1120))
                             } else {
-                                listOf(Color(0xFF141C2E), Color(0xF0050810))
+                                listOf(accent.copy(alpha = 0.16f), Color(0xFF11192D), Color(0xF5060A14))
                             }
                         )
                     ),
                 contentAlignment = Alignment.Center
             ) {
+                // Subtle glass bevel specular highlight
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawLine(
+                        color = Color.White.copy(alpha = if (pressed) 0.45f else 0.18f),
+                        start = Offset(size.width * 0.22f, size.height * 0.10f),
+                        end = Offset(size.width * 0.78f, size.height * 0.10f),
+                        strokeWidth = 2f,
+                        cap = StrokeCap.Round
+                    )
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    ControlIcon(
-                        id = btn.id,
-                        label = btn.label,
-                        tint = if (pressed) Color.White else accent
-                    )
+                    if (resolvedIcon.isNotEmpty()) {
+                        RoyalVectorIcon(
+                            iconId = resolvedIcon,
+                            tint = if (pressed) Color.White else accent,
+                            glow = pressed,
+                            modifier = Modifier.size((minSideDp * 0.52f).coerceIn(20.dp, 46.dp))
+                        )
+                        if (!isSymbolicLabel && btn.label.isNotBlank()) {
+                            Text(
+                                text = btn.label.take(7),
+                                color = if (pressed) Color.White else Color(0xFFE2E8F0),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        ControlIcon(
+                            id = btn.id,
+                            label = btn.label,
+                            tint = if (pressed) Color.White else accent
+                        )
+                    }
                     if (editMode) {
                         Text(
                             text = formatComboLabel(btn.key).take(7),
@@ -2658,6 +2808,14 @@ fun PremiumControlKeycap(
                         )
                     }
                 }
+                RoyalKeyFxOverlay(
+                    pressed = pressed && !editMode,
+                    accent = accent,
+                    fxType = fxType,
+                    fxEnabled = RoyalKeyVault.actionFxEnabled,
+                    isCircle = btn.shape == "circle",
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
@@ -2930,9 +3088,11 @@ fun OledSteeringWheel(
     var touching by remember(editMode) { mutableStateOf(false) }
     var dragDeg by remember(editMode) { mutableFloatStateOf(0f) }
     var returning by remember(editMode) { mutableStateOf(false) }
+    var lastDetentZone by remember { mutableStateOf(0) }
     val returnAnim = remember { Animatable(0f) }
     val animScope = rememberCoroutineScope()
     var returnJob by remember { mutableStateOf<Job?>(null) }
+    val haptic = LocalHapticFeedback.current
 
     val latestMotion by rememberUpdatedState(motion)
     val latestDrag by rememberUpdatedState(onDragPosition)
@@ -2942,13 +3102,38 @@ fun OledSteeringWheel(
     val pxX = (motion.wheelX * areaW).roundToInt()
     val pxY = (motion.wheelY * areaH).roundToInt()
 
+    val maxVisDeg = 105f
     val displayDeg = when {
         editMode -> 0f
         touching -> dragDeg
         returning -> returnAnim.value
-        else -> (gyroRoll * 90f).coerceIn(-90f, 90f)
+        else -> (gyroRoll * maxVisDeg).coerceIn(-maxVisDeg, maxVisDeg)
     }
     val degInt = displayDeg.roundToInt()
+    val steerNorm = (abs(displayDeg) / maxVisDeg).coerceIn(0f, 1f)
+    val trimDeg = CarGyroEngine.adaptiveTrimDeg
+
+    val detentZone = when {
+        abs(displayDeg) <= 2.5f -> 0
+        displayDeg >= maxVisDeg - 6f -> 2
+        displayDeg <= -(maxVisDeg - 6f) -> -2
+        else -> if (displayDeg > 0f) 1 else -1
+    }
+    LaunchedEffect(detentZone, editMode) {
+        if (!editMode && detentZone != lastDetentZone) {
+            if (detentZone == 0 || abs(detentZone) == 2) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            lastDetentZone = detentZone
+        }
+    }
+
+    val stripeColor = when {
+        returning -> Color(0xFF10B981)
+        steerNorm <= 0.04f -> Color(0xFF10B981)
+        steerNorm >= 0.85f -> Color(0xFFEF4444)
+        else -> Color(0xFF6366F1)
+    }
 
     Box(
         modifier = Modifier
@@ -2972,10 +3157,11 @@ fun OledSteeringWheel(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val dist = hypot(down.position.x - center.x, down.position.y - center.y)
-                        if (dist < size.width * 0.20f) {
+                        if (dist < size.width * 0.21f) {
                             returnJob?.cancel()
                             returning = false
                             dragDeg = 0f
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onTouchSteer(false, 0f)
                             onRecenter()
                             waitForUpOrCancellation()
@@ -3011,10 +3197,10 @@ fun OledSteeringWheel(
 
                                 val sensScale = latestMotion.sensitivity.coerceIn(0.6f, 2.2f)
                                 val stepDeg = Math.toDegrees(stepRad.toDouble()).toFloat() * sensScale
-                                accumDeg = (accumDeg + stepDeg).coerceIn(-90f, 90f)
+                                accumDeg = (accumDeg + stepDeg).coerceIn(-maxVisDeg, maxVisDeg)
                                 dragDeg = accumDeg
                                 val absDeg = abs(accumDeg)
-                                val steerVal = if (absDeg < 1.0f) 0f else (sign(accumDeg) * ((absDeg - 1.0f) / 89.0f)).coerceIn(-1f, 1f)
+                                val steerVal = if (absDeg < 1.5f) 0f else (sign(accumDeg) * ((absDeg - 1.5f) / (maxVisDeg - 1.5f))).coerceIn(-1f, 1f)
                                 onTouchSteer(true, steerVal)
                             }
                         }
@@ -3027,13 +3213,10 @@ fun OledSteeringWheel(
                             try {
                                 returnAnim.animateTo(
                                     targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = 1.0f,
-                                        stiffness = 420f
-                                    )
+                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
                                 ) {
                                     val absV = abs(value)
-                                    val sv = if (absV < 1.0f) 0f else (sign(value) * ((absV - 1.0f) / 89.0f)).coerceIn(-1f, 1f)
+                                    val sv = if (absV < 1.5f) 0f else (sign(value) * ((absV - 1.5f) / (maxVisDeg - 1.5f))).coerceIn(-1f, 1f)
                                     onTouchSteer(true, sv)
                                 }
                             } finally {
@@ -3050,7 +3233,8 @@ fun OledSteeringWheel(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val rimR = size.minDimension / 2f - 12f
+            val outerR = size.minDimension / 2f - 4f
+            val rimR = size.minDimension / 2f - 17f
             val rad = Math.toRadians(displayDeg.toDouble())
             val cosA = cos(rad).toFloat()
             val sinA = sin(rad).toFloat()
@@ -3060,63 +3244,117 @@ fun OledSteeringWheel(
                 center.y + x * sinA + y * cosA
             )
 
-            // Subtle outer telemetry arc
-            val arcPad = 4f
-            if (abs(displayDeg) > 1f) {
-                drawArc(
-                    color = when {
-                        returning -> Color(0xFF10B981)
-                        abs(displayDeg) > 75f -> Color(0xFFF59E0B)
-                        else -> Color(0xFF6366F1)
-                    },
-                    startAngle = -90f,
-                    sweepAngle = displayDeg.coerceIn(-180f, 180f),
-                    useCenter = false,
-                    topLeft = Offset(arcPad, arcPad),
-                    size = Size(size.width - arcPad * 2, size.height - arcPad * 2),
-                    style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+            // 1. Cockpit bezel track & calibrated tick marks
+            drawArc(
+                color = Color(0xFF1E293B).copy(alpha = 0.72f),
+                startAngle = -195f,
+                sweepAngle = 210f,
+                useCenter = false,
+                topLeft = Offset(center.x - outerR, center.y - outerR),
+                size = Size(outerR * 2f, outerR * 2f),
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+            )
+            for (tick in listOf(-90f, -60f, -30f, 0f, 30f, 60f, 90f)) {
+                val a = Math.toRadians((tick - 90f).toDouble())
+                val inner = outerR - if (tick == 0f) 7f else 4f
+                drawLine(
+                    color = if (tick == 0f) Color(0xFF10B981) else Color(0xFF64748B).copy(alpha = 0.65f),
+                    start = Offset(center.x + (cos(a) * inner).toFloat(), center.y + (sin(a) * inner).toFloat()),
+                    end = Offset(center.x + (cos(a) * outerR).toFloat(), center.y + (sin(a) * outerR).toFloat()),
+                    strokeWidth = if (tick == 0f) 3f else 1.5f,
+                    cap = StrokeCap.Round
                 )
             }
 
-            // 3 Brushed metallic racing spokes (drawn behind rim for 3D depth)
-            drawLine(color = Color(0xFF33476E), start = rot(-rimR + 6f, 4f), end = rot(rimR - 6f, 4f), strokeWidth = 14f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF94A3B8), start = rot(-rimR + 10f, 4f), end = rot(rimR - 10f, 4f), strokeWidth = 5f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF33476E), start = center, end = rot(0f, rimR - 6f), strokeWidth = 15f, cap = StrokeCap.Round)
-            drawLine(color = Color(0xFF94A3B8), start = center, end = rot(0f, rimR - 10f), strokeWidth = 5f, cap = StrokeCap.Round)
+            // 2. Live F1-style segmented top-rim LED angle bar (13 LEDs)
+            val ledCount = 13
+            val mid = ledCount / 2
+            for (i in 0 until ledCount) {
+                val frac = (i - mid).toFloat() / mid.toFloat() // -1..+1
+                val degPos = frac * 62f - 90f
+                val a = Math.toRadians(degPos.toDouble())
+                val lx = center.x + (cos(a) * outerR).toFloat()
+                val ly = center.y + (sin(a) * outerR).toFloat()
+                val activeLed = when {
+                    i == mid -> steerNorm <= 0.05f
+                    displayDeg > 2f && frac > 0f -> frac <= steerNorm
+                    displayDeg < -2f && frac < 0f -> (-frac) <= steerNorm
+                    else -> false
+                }
+                val ledColor = when {
+                    !activeLed -> Color(0xFF1E293B)
+                    abs(frac) <= 0.25f -> Color(0xFF10B981)
+                    abs(frac) <= 0.55f -> Color(0xFF38BDF8)
+                    abs(frac) <= 0.80f -> Color(0xFFF59E0B)
+                    else -> Color(0xFFEF4444)
+                }
+                drawCircle(color = ledColor, radius = if (activeLed) 3.4f else 2.2f, center = Offset(lx, ly))
+            }
 
-            // 3D Dark leather/carbon outer rim with specular bevel
-            drawCircle(color = Color(0xFF0B0F17), radius = rimR, center = center, style = Stroke(width = 22f))
-            drawCircle(color = Color(0xFF1F2937), radius = rimR, center = center, style = Stroke(width = 16f))
-            drawCircle(color = Color(0xFF475569).copy(alpha = 0.55f), radius = rimR - 5f, center = center, style = Stroke(width = 2.5f))
+            // 3. Continuous outer sweep telemetry arc
+            if (abs(displayDeg) > 1.5f) {
+                drawArc(
+                    color = stripeColor.copy(alpha = 0.82f),
+                    startAngle = -90f,
+                    sweepAngle = displayDeg.coerceIn(-120f, 120f),
+                    useCenter = false,
+                    topLeft = Offset(center.x - outerR + 3f, center.y - outerR + 3f),
+                    size = Size((outerR - 3f) * 2f, (outerR - 3f) * 2f),
+                    style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                )
+            }
 
-            // 9 & 3 o'clock sculpted racing grip bolsters
-            drawArc(
-                color = Color(0xFF33476E),
-                startAngle = displayDeg - 28f,
-                sweepAngle = 56f,
-                useCenter = false,
-                topLeft = Offset(center.x - rimR, center.y - rimR),
-                size = Size(rimR * 2f, rimR * 2f),
-                style = Stroke(width = 21f, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = Color(0xFF33476E),
-                startAngle = displayDeg + 152f,
-                sweepAngle = 56f,
-                useCenter = false,
-                topLeft = Offset(center.x - rimR, center.y - rimR),
-                size = Size(rimR * 2f, rimR * 2f),
-                style = Stroke(width = 21f, cap = StrokeCap.Round)
-            )
+            // 4. Sculpted 3-spoke forged carbon / brushed titanium GT hub
+            drawLine(color = Color(0xFF1E293B), start = rot(-rimR + 6f, 5f), end = rot(rimR - 6f, 5f), strokeWidth = 17f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF475569), start = rot(-rimR + 8f, 3f), end = rot(rimR - 8f, 3f), strokeWidth = 8f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF94A3B8).copy(alpha = 0.7f), start = rot(-rimR + 12f, 2f), end = rot(rimR - 12f, 2f), strokeWidth = 2.5f, cap = StrokeCap.Round)
+            // Lower split sport spoke
+            drawLine(color = Color(0xFF1E293B), start = rot(-10f, 6f), end = rot(-18f, rimR - 8f), strokeWidth = 10f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF1E293B), start = rot(10f, 6f), end = rot(18f, rimR - 8f), strokeWidth = 10f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF64748B), start = rot(-10f, 8f), end = rot(-17f, rimR - 10f), strokeWidth = 3f, cap = StrokeCap.Round)
+            drawLine(color = Color(0xFF64748B), start = rot(10f, 8f), end = rot(17f, rimR - 10f), strokeWidth = 3f, cap = StrokeCap.Round)
+            // Mini glowing rotary switch pips on spokes
+            drawCircle(color = Color(0xFFEF4444), radius = 3.2f, center = rot(-rimR * 0.56f, 4f))
+            drawCircle(color = Color(0xFF38BDF8), radius = 3.2f, center = rot(rimR * 0.56f, 4f))
+            drawCircle(color = Color(0xFFFACC15), radius = 2.8f, center = rot(-rimR * 0.43f, 4f))
+            drawCircle(color = Color(0xFF10B981), radius = 2.8f, center = rot(rimR * 0.43f, 4f))
 
-            // Red 12-o'clock motorsport alignment stripe
-            drawLine(color = Color(0xFFEF4444), start = rot(0f, -rimR + 9f), end = rot(0f, -rimR - 9f), strokeWidth = 10f, cap = StrokeCap.Round)
+            // 5. Carbon-leather outer rim with inner stitched bevel
+            drawCircle(color = Color(0xFF060910), radius = rimR, center = center, style = Stroke(width = 23f))
+            drawCircle(color = Color(0xFF1A2233), radius = rimR, center = center, style = Stroke(width = 17f))
+            drawCircle(color = Color(0xFF475569).copy(alpha = 0.55f), radius = rimR - 6f, center = center, style = Stroke(width = 2f))
+            drawCircle(color = Color(0xFF94A3B8).copy(alpha = 0.18f), radius = rimR + 6f, center = center, style = Stroke(width = 1.5f))
 
-            // Metallic center horn hub
-            val hubR = (size.minDimension * 0.19f).coerceAtLeast(25f)
+            // 6. Sculpted Alcantara 9 & 3 o'clock thumb-grip bolsters + stitch accents
+            for (baseStart in listOf(-30f, 150f)) {
+                drawArc(
+                    color = Color(0xFF28354F),
+                    startAngle = displayDeg + baseStart,
+                    sweepAngle = 60f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - rimR, center.y - rimR),
+                    size = Size(rimR * 2f, rimR * 2f),
+                    style = Stroke(width = 21f, cap = StrokeCap.Round)
+                )
+                for (st in listOf(12f, 24f, 36f, 48f)) {
+                    val sa = Math.toRadians((displayDeg + baseStart + st).toDouble())
+                    drawCircle(
+                        color = stripeColor.copy(alpha = 0.55f),
+                        radius = 1.6f,
+                        center = Offset(center.x + (cos(sa) * (rimR - 7f)).toFloat(), center.y + (sin(sa) * (rimR - 7f)).toFloat())
+                    )
+                }
+            }
+
+            // 7. Color-shifting 12-o'clock motorsport center alignment stripe
+            drawLine(color = stripeColor, start = rot(0f, -rimR + 10f), end = rot(0f, -rimR - 10f), strokeWidth = 10f, cap = StrokeCap.Round)
+            drawLine(color = Color.White.copy(alpha = 0.7f), start = rot(0f, -rimR + 6f), end = rot(0f, -rimR - 6f), strokeWidth = 2.5f, cap = StrokeCap.Round)
+
+            // 8. Center metallic horn hub
+            val hubR = (size.minDimension * 0.21f).coerceAtLeast(27f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF1F2937), Color(0xFF070A12)),
+                    colors = listOf(Color(0xFF1F2A40), Color(0xFF070B14)),
                     center = center,
                     radius = hubR
                 ),
@@ -3124,23 +3362,27 @@ fun OledSteeringWheel(
                 center = center
             )
             drawCircle(
-                color = if (selected || editMode) Color(0xFFF59E0B) else Color(0xFF64748B),
+                color = if (selected || editMode) Color(0xFFF59E0B) else stripeColor.copy(alpha = 0.9f),
                 radius = hubR,
                 center = center,
-                style = Stroke(width = 2.5f)
+                style = Stroke(width = 2.8f)
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = if (editMode) "DRAG" else if (degInt == 0) "0°" else "${if (degInt < 0) "L" else "R"} ${abs(degInt)}°",
                 color = Color.White,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Black
             )
             Text(
-                text = if (editMode) "${"%.1f".format(motion.sensitivity)}x" else "CENTER",
-                color = Color(0xFFF59E0B),
-                fontSize = 8.sp,
+                text = when {
+                    editMode -> "${"%.1f".format(motion.sensitivity)}x"
+                    abs(trimDeg) >= 0.8f -> "TRIM ${if (trimDeg > 0f) "+" else ""}${trimDeg.roundToInt()}°"
+                    else -> "CENTER"
+                },
+                color = if (!editMode && abs(trimDeg) >= 0.8f) Color(0xFF38BDF8) else Color(0xFFF59E0B),
+                fontSize = 7.5.sp,
                 fontWeight = FontWeight.Bold
             )
         }

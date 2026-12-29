@@ -230,6 +230,8 @@ class StudioManager:
             c.setdefault("height", 0.14)
             c.setdefault("color", 0xFF818CF8)
             c.setdefault("shape", "circle" if c.get("id") in ("tri", "sqr", "cir", "crs") else "rect")
+            c.setdefault("icon", "")
+            c.setdefault("fx", "glow")
         return data
 
     def read_profile(self, filename):

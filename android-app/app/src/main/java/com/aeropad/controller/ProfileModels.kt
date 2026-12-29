@@ -15,7 +15,9 @@ data class ControlButton(
     val width: Float,
     val height: Float,
     val colorHex: Long,
-    val shape: String = "rect"
+    val shape: String = "rect",
+    val icon: String = "",
+    val fx: String = "glow"
 )
 
 data class MotionSettings(
@@ -106,6 +108,8 @@ data class GameProfile(
             obj.put("height", c.height.toDouble())
             obj.put("color", c.colorHex)
             obj.put("shape", c.shape)
+            obj.put("icon", c.icon)
+            obj.put("fx", c.fx)
             arr.put(obj)
         }
         root.put("controls", arr)
@@ -132,7 +136,9 @@ data class GameProfile(
                         width = c.optDouble("width", 0.09).toFloat(),
                         height = c.optDouble("height", 0.14).toFloat(),
                         colorHex = c.optLong("color", 0xFF9CA3AF),
-                        shape = c.optString("shape", defaultShape)
+                        shape = c.optString("shape", defaultShape),
+                        icon = c.optString("icon", ""),
+                        fx = c.optString("fx", "glow")
                     )
                 )
             }
