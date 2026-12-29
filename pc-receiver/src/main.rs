@@ -226,8 +226,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok().and_then(|v| v.parse().ok()).unwrap_or(16.0f32).clamp(8.0, 50.0);
     let steer_wheel_rate: f32 = std::env::var("AEROPAD_WHEEL_RATE")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(4.5f32).clamp(1.0, 15.0);
+    let steer_return_rate: f32 = std::env::var("AEROPAD_WHEEL_RETURN_RATE")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(8.0f32).clamp(2.0, 20.0);
     let steer_hyst: f32 = std::env::var("AEROPAD_WHEEL_HYST")
-        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.010f32).clamp(0.004, 0.08);
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0.022f32).clamp(0.004, 0.08);
     let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(0.95f32).clamp(0.75, 1.0);
 
@@ -347,17 +349,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 roll = -roll;
                             }
                             let dt_sec = steer_dt_ms / 1000.0;
-                            let alpha = 1.0 - (-steer_wheel_rate * dt_sec).exp();
-
-                            // 1. Advance virtual in-game wheel model using last tick's key state
                             let prev_u = steer_key_dir as f32;
+                            let eff_rate = if prev_u == 0.0 { steer_return_rate } else { steer_wheel_rate };
+                            let alpha = 1.0 - (-eff_rate * dt_sec).exp();
+
+                            // 1. Advance virtual wheel model (faster decay when returning to center)
                             sim_wheel = (sim_wheel + (prev_u - sim_wheel) * alpha).clamp(-1.0, 1.0);
-                            if prev_u == 0.0 && sim_wheel.abs() < 0.002 {
+                            if prev_u == 0.0 && sim_wheel.abs() < 0.005 {
                                 sim_wheel = 0.0;
                             }
 
-                            // 2. Drive A/D strictly to keep virtual wheel synced with phone angle & rotation speed
-                            let target = if roll.abs() <= 0.002 { 0.0 } else { roll.clamp(-1.0, 1.0) };
+                            // 2. Smooth centering: never slam opposite key on small overshoots near 0°
+                            let target = if roll.abs() <= 0.015 { 0.0 } else { roll.clamp(-1.0, 1.0) };
                             steer_hold_ms += steer_dt_ms;
 
                             let desired_dir: i8 = if target == 0.0 {
@@ -369,11 +372,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             } else {
                                 let err = target - sim_wheel;
                                 if target > 0.0 {
-                                    if sim_wheel < -0.02 {
-                                        1
+                                    if sim_wheel < -0.04 && target < 0.16 {
+                                        // Let game spring finish centering before pressing right
+                                        0
                                     } else if err > steer_hyst {
                                         1
-                                    } else if err < -steer_hyst * 0.5 {
+                                    } else if err < -steer_hyst * 0.6 {
                                         0
                                     } else if steer_key_dir == 1 {
                                         1
@@ -381,11 +385,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         0
                                     }
                                 } else {
-                                    if sim_wheel > 0.02 {
-                                        -1
+                                    if sim_wheel > 0.04 && target > -0.16 {
+                                        // Let game spring finish centering before pressing left
+                                        0
                                     } else if err < -steer_hyst {
                                         -1
-                                    } else if err > steer_hyst * 0.5 {
+                                    } else if err > steer_hyst * 0.6 {
                                         0
                                     } else if steer_key_dir == -1 {
                                         -1

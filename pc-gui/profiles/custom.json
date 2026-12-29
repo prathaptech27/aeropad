@@ -7,7 +7,7 @@
     "invert": false,
     "deadzone": 0.11999999731779099,
     "sensitivity": 1,
-    "negative_key": "m",
+    "negative_key": "KeyA",
     "positive_key": "KeyD",
     "wheel_x": 0.38999998569488525,
     "wheel_y": 0.2800000011920929,

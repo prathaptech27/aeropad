@@ -685,6 +685,7 @@ fun AeroPadApp(
                 val lookScope = rememberCoroutineScope()
                 val latestTouchLeft by rememberUpdatedState(onTouchpadLeft)
                 val latestTouchRight by rememberUpdatedState(onTouchpadRight)
+                val latestMotionEnabled by rememberUpdatedState(activeProfile.motion.enabled)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -713,7 +714,7 @@ fun AeroPadApp(
                                     .forEach { touchpadIds.add(it.id) }
                                 var maxPointers = touchpadIds.size
 
-                                val canDragOnMove = (downTime - lastTapUpMs) in 1L..260L &&
+                                val canDragOnMove = !latestMotionEnabled && (downTime - lastTapUpMs) in 1L..260L &&
                                     hypot(startPos.x - lastTapPos.x, startPos.y - lastTapPos.y) < 80f
 
                                 while (true) {
@@ -787,7 +788,7 @@ fun AeroPadApp(
                                             latestTouchLeft(false)
                                         }
                                     }
-                                    maxPointers >= 2 && duration <= 280L && totalMove < 40f -> {
+                                    !latestMotionEnabled && maxPointers >= 2 && duration <= 280L && totalMove < 40f -> {
                                         lastTapUpMs = 0L
                                         val prev = activeClickJob
                                         activeClickJob = lookScope.launch {
@@ -797,7 +798,7 @@ fun AeroPadApp(
                                             latestTouchRight(false)
                                         }
                                     }
-                                    maxPointers == 1 && !movedBeyondSlop && duration <= 220L -> {
+                                    !latestMotionEnabled && maxPointers == 1 && !movedBeyondSlop && duration <= 220L -> {
                                         lastTapUpMs = upTime
                                         lastTapPos = startPos
                                         val prev = activeClickJob

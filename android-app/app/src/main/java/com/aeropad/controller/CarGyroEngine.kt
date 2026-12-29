@@ -14,7 +14,7 @@ import kotlin.math.sign
 
 object CarGyroEngine {
     private const val PREFS_NAME = "aeropad_car_gyro"
-    private const val PREFS_VER = 5
+    private const val PREFS_VER = 6
 
     enum class Preset(
         val label: String,
@@ -25,13 +25,13 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 45f, 1.5f, 1.0f, 0f, 0.0f, 0L),
-        GTA("GTA / CITY", 40f, 1.5f, 1.0f, 0f, 0.0f, 0L),
-        SIM("SIM RACER", 60f, 1.0f, 1.0f, 0f, 0.0f, 0L)
+        ASPHALT("ASPHALT", 45f, 3.0f, 1.0f, 0f, 0.0f, 0L),
+        GTA("GTA / CITY", 40f, 3.0f, 1.0f, 0f, 0.0f, 0L),
+        SIM("SIM RACER", 60f, 2.0f, 1.0f, 0f, 0.0f, 0L)
     }
 
     @Volatile var maxLockDeg: Float = 45f
-    @Volatile var deadzoneDeg: Float = 1.5f
+    @Volatile var deadzoneDeg: Float = 3.0f
     @Volatile var curveExp: Float = 1.0f
     @Volatile var leadMs: Float = 0f
     @Volatile var minFloor: Float = 0.0f
@@ -46,16 +46,22 @@ object CarGyroEngine {
     @Volatile var leftKeyActive: Boolean = false
     @Volatile var rightKeyActive: Boolean = false
 
-    // 3D Quaternion reference (w, x, y, z) for grip-invariant steering around screen normal (+Z)
-    private val curQuat = FloatArray(4)
-    private val refQuat = FloatArray(4)
-    @Volatile private var hasCurQuat = false
-    @Volatile private var hasRefQuat = false
+    // Gravity-projected screen-plane UP reference (immune to chair yaw & recline angle)
+    private val rotMatrix = FloatArray(9)
+    @Volatile private var refUx: Float = 1f
+    @Volatile private var refUy: Float = 0f
+    @Volatile private var hasRefUp: Boolean = false
+    @Volatile private var useTrueHorizon: Boolean = true
+    @Volatile private var lastUx: Float = 1f
+    @Volatile private var lastUy: Float = 0f
+    @Volatile private var lastPlaneMag: Float = 0f
+    @Volatile private var lastValidAngle: Float = 0f
 
     private var prevTimestampNs: Long = 0L
     private var xHat: Float = 0f
     private var dxHat: Float = 0f
     private var hasFilterInit: Boolean = false
+    private var activeSteerDir: Int = 0
 
     private var sdAcc: Float = 0f
     private var lastDir: Int = 0
@@ -82,7 +88,7 @@ object CarGyroEngine {
             return
         }
         maxLockDeg = p.getFloat("max_lock", 45f)
-        deadzoneDeg = p.getFloat("deadzone", 1.5f)
+        deadzoneDeg = p.getFloat("deadzone", 3.0f)
         curveExp = p.getFloat("curve", 1.0f)
         leadMs = p.getFloat("lead_ms", 0f)
         minFloor = p.getFloat("min_floor", 0.0f)
@@ -120,30 +126,40 @@ object CarGyroEngine {
         savePrefs(context)
     }
 
+    // Auto-locks 0° to true physical horizon (auto-detects ROTATION_90 vs ROTATION_270)
     fun captureNextAsCenter() {
-        hasRefQuat = false
+        hasRefUp = false
+        useTrueHorizon = true
         hasFilterInit = false
+        activeSteerDir = 0
         sdAcc = 0f
     }
 
+    // Explicit user tap on CENTER / CALIBRATE 0° locks their exact current grip as 0°
     fun calibrateCenter(context: Context) {
-        if (hasCurQuat) {
-            System.arraycopy(curQuat, 0, refQuat, 0, 4)
-            hasRefQuat = true
+        if (lastPlaneMag >= 0.25f) {
+            refUx = lastUx / lastPlaneMag
+            refUy = lastUy / lastPlaneMag
+            hasRefUp = true
+            useTrueHorizon = false
             zeroOffsetDeg = 0f
         } else {
-            hasRefQuat = false
-            zeroOffsetDeg = rawAngleDeg
+            hasRefUp = false
+            useTrueHorizon = true
+            zeroOffsetDeg = 0f
         }
         hasFilterInit = false
+        activeSteerDir = 0
         sdAcc = 0f
         savePrefs(context)
     }
 
     fun resetCenter(context: Context) {
-        hasRefQuat = false
+        hasRefUp = false
+        useTrueHorizon = true
         zeroOffsetDeg = 0f
         hasFilterInit = false
+        activeSteerDir = 0
         savePrefs(context)
     }
 
@@ -167,38 +183,53 @@ object CarGyroEngine {
     }
 
     fun processSensorEvent(context: Context, event: SensorEvent): Float {
-        val centered: Float = when (event.sensor.type) {
+        val ux: Float
+        val uy: Float
+        when (event.sensor.type) {
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
-                SensorManager.getQuaternionFromVector(curQuat, event.values)
-                hasCurQuat = true
-                if (!hasRefQuat) {
-                    System.arraycopy(curQuat, 0, refQuat, 0, 4)
-                    hasRefQuat = true
-                }
-                // Relative quaternion in device frame: q_rel = conj(q_ref) * q_cur
-                val w0 = refQuat[0]; val x0 = refQuat[1]; val y0 = refQuat[2]; val z0 = refQuat[3]
-                val w1 = curQuat[0]; val x1 = curQuat[1]; val y1 = curQuat[2]; val z1 = curQuat[3]
-                var wr = w0 * w1 + x0 * x1 + y0 * y1 + z0 * z1
-                var zr = w0 * z1 - x0 * y1 + y0 * x1 - z0 * w1
-                if (wr < 0f) {
-                    wr = -wr
-                    zr = -zr
-                }
-                // Pure steering-wheel twist around screen normal (+Z): clockwise = positive (Right / D)
-                val twistDeg = (-2.0 * atan2(zr.toDouble(), wr.toDouble()) * 180.0 / PI).toFloat()
-                val signed = twistDeg * (if (invertAxis) -1f else 1f)
-                rawAngleDeg = signed
-                signed
+                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                ux = rotMatrix[6]
+                uy = rotMatrix[7]
             }
             else -> {
-                val ax = event.values[0]
-                val ay = event.values[1]
-                val az = event.values[2]
-                val deg = (atan2(ay.toDouble(), hypot(ax.toDouble(), az.toDouble())) * 180.0 / PI).toFloat()
-                val signed = deg * (if (invertAxis) -1f else 1f)
-                rawAngleDeg = signed
-                signed - zeroOffsetDeg
+                val gx = event.values[0]
+                val gy = event.values[1]
+                val gz = event.values[2]
+                val norm = hypot(hypot(gx.toDouble(), gy.toDouble()), gz.toDouble()).toFloat().coerceAtLeast(0.001f)
+                ux = gx / norm
+                uy = gy / norm
             }
+        }
+
+        val planeMag = hypot(ux.toDouble(), uy.toDouble()).toFloat()
+        lastUx = ux
+        lastUy = uy
+        lastPlaneMag = planeMag
+
+        val centered: Float = if (planeMag >= 0.22f) {
+            if (!hasRefUp) {
+                if (useTrueHorizon) {
+                    // Exact gravity horizon: +1 in ROTATION_90, -1 in ROTATION_270 (no crooked start!)
+                    refUx = if (ux >= 0f) 1f else -1f
+                    refUy = 0f
+                } else {
+                    refUx = ux / planeMag
+                    refUy = uy / planeMag
+                }
+                hasRefUp = true
+            }
+            // 2D signed angle in screen plane: recline cos(phi) cancels out completely
+            val dot = refUx * ux + refUy * uy
+            val cross = refUx * uy - refUy * ux
+            val deg = (atan2(cross.toDouble(), dot.toDouble()) * 180.0 / PI).toFloat()
+            val signed = deg * (if (invertAxis) -1f else 1f)
+            lastValidAngle = signed
+            rawAngleDeg = signed
+            signed
+        } else {
+            // Phone laid almost flat on desk: hold last valid angle cleanly instead of jumping
+            rawAngleDeg = lastValidAngle
+            lastValidAngle
         }
 
         val nowNs = event.timestamp
@@ -224,16 +255,21 @@ object CarGyroEngine {
         val predicted = xHat + (dxHat * leadSec)
         filteredAngleDeg = predicted
 
-        val dz = deadzoneDeg.coerceIn(0.2f, 8f)
-        val lock = maxLockDeg.coerceAtLeast(dz + 5f)
-
+        val enterDz = deadzoneDeg.coerceIn(0.5f, 8f)
+        val exitDz = (enterDz - 0.6f).coerceAtLeast(0.2f)
+        val lock = maxLockDeg.coerceAtLeast(enterDz + 8f)
         val absAng = abs(predicted)
-        if (absAng <= dz) {
+
+        // Schmitt-trigger hysteresis around center eliminates micro-chatter when driving straight
+        val inCenterDeadband = if (activeSteerDir == 0) absAng <= enterDz else absAng <= exitDz
+        if (inCenterDeadband) {
+            activeSteerDir = 0
             steerOutput = 0f
             return 0f
         }
 
-        val linear = ((absAng - dz) / (lock - dz)).coerceIn(0f, 1f)
+        activeSteerDir = sign(predicted).toInt()
+        val linear = ((absAng - exitDz) / (lock - exitDz)).coerceIn(0f, 1f)
         val curved = linear.pow(curveExp.coerceIn(1.0f, 2.5f))
         val duty = if (linear >= 0.96f) 1.0f else (minFloor + (1f - minFloor) * curved).coerceIn(0.002f, 1f)
 
