@@ -41,6 +41,8 @@ ACTIVE_LAYOUT_FILE = os.path.join(tempfile.gettempdir(), "aeropad_active_profile
 PREFS_FILE = os.path.join(os.path.expanduser("~"), ".aeropad_glass_studio.json")
 PC_SYNC_PORT = 55124
 PULL_PORT = 55127
+ALL_PROFILES_PORT = 55128
+LIB_SYNC_PORT = 55129
 
 RECEIVER_CANDIDATES = [
     os.path.join(BASE_DIR, "aeropad-receiver.exe" if os.name == "nt" else "aeropad-receiver"),
@@ -116,13 +118,30 @@ def default_profile(name="New Profile"):
     }
 
 
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").strip().lower()).strip("-") or "custom"
+
+
 class StudioManager:
     def __init__(self):
         self.lock = threading.Lock()
         self.proc = None
         self.active_file = None
         self.phone_ip = ""
+        self.sync_version = 1
+        self.ui_rev = 1
+        self.server_running = True
         self.logs = collections.deque(maxlen=250)
+        self.update_state = {
+            "checking": False,
+            "available": False,
+            "latest": APP_VERSION,
+            "url": "",
+            "downloading": False,
+            "progress": 0,
+            "status": f"v{APP_VERSION}",
+            "error": "",
+        }
         self.settings = {
             "theme": "dark",
             "wheel_rate": float(os.environ.get("AEROPAD_WHEEL_RATE", "4.5")),
@@ -135,9 +154,12 @@ class StudioManager:
         if files:
             saved_file = self.settings.get("last_profile", "")
             preferred = saved_file if saved_file in files else ("racing-tilt.json" if "racing-tilt.json" in files else files[0])
-            self.select_profile(preferred)
+            self.select_profile(preferred, bump_phone_sync=False)
         self.add_log(f"AeroPad Glass Studio v{APP_VERSION} ready")
         self._start_pull_server()
+        self._start_all_profiles_server()
+        self._start_library_sync_server()
+        threading.Timer(2.5, self.check_update_async).start()
 
     def add_log(self, msg):
         ts = time.strftime("%H:%M:%S")
@@ -177,16 +199,12 @@ class StudioManager:
     def list_profile_files(self):
         return [os.path.basename(p) for p in sorted(glob.glob(os.path.join(PROFILES_DIR, "*.json")))]
 
-    def read_profile(self, filename):
-        if not filename:
-            return None
-        safe = os.path.basename(filename)
-        path = os.path.join(PROFILES_DIR, safe)
-        if not os.path.exists(path):
-            return None
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data.setdefault("name", os.path.splitext(safe)[0])
+    def normalize_profile(self, data, fallback_id="custom"):
+        if not isinstance(data, dict):
+            data = default_profile()
+        pid = slugify(data.get("id") or data.get("name") or fallback_id)
+        data["id"] = pid
+        data.setdefault("name", pid.replace("-", " ").title())
         motion = data.setdefault("motion", {})
         motion.setdefault("enabled", False)
         motion.setdefault("invert", False)
@@ -211,6 +229,17 @@ class StudioManager:
             c.setdefault("shape", "circle" if c.get("id") in ("tri", "sqr", "cir", "crs") else "rect")
         return data
 
+    def read_profile(self, filename):
+        if not filename:
+            return None
+        safe = os.path.basename(filename)
+        path = os.path.join(PROFILES_DIR, safe)
+        if not os.path.exists(path):
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return self.normalize_profile(data, fallback_id=os.path.splitext(safe)[0])
+
     def write_active_layout(self, profile_data):
         try:
             tmp_path = ACTIVE_LAYOUT_FILE + ".tmp"
@@ -220,37 +249,56 @@ class StudioManager:
         except Exception as exc:
             self.add_log(f"Active layout write failed: {exc}")
 
-    def select_profile(self, filename):
+    def push_to_receiver(self, profile_data):
+        if not profile_data:
+            return False
+        try:
+            raw = json.dumps(profile_data).encode("utf-8")
+            with socket.create_connection(("127.0.0.1", PC_SYNC_PORT), timeout=0.6) as s:
+                s.sendall(raw)
+            return True
+        except Exception:
+            return False
+
+    def select_profile(self, filename, bump_phone_sync=True):
         data = self.read_profile(filename)
         if data is None:
             return None
         self.active_file = os.path.basename(filename)
         self.write_active_layout(data)
+        self.push_to_receiver(data)
+        if bump_phone_sync:
+            self.sync_version += 1
         self._save_prefs()
-        self.add_log(f"Loaded profile: {data.get('name', self.active_file)}")
+        self.add_log(f"Loaded profile: {data.get('name', self.active_file)} (sync v{self.sync_version})")
         return data
 
-    def save_profile(self, filename, profile_data):
+    def save_profile(self, filename, profile_data, bump_phone_sync=True):
         safe = os.path.basename(filename)
+        prof = self.normalize_profile(profile_data, fallback_id=os.path.splitext(safe)[0])
         path = os.path.join(PROFILES_DIR, safe)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(profile_data, f, indent=2)
+            json.dump(prof, f, indent=2)
         self.active_file = safe
-        self.write_active_layout(profile_data)
+        self.write_active_layout(prof)
+        self.push_to_receiver(prof)
+        if bump_phone_sync:
+            self.sync_version += 1
         self._save_prefs()
-        self.add_log(f"Saved profile: {profile_data.get('name', safe)} ({safe})")
-        return profile_data
+        self.add_log(f"Saved & synced: {prof.get('name', safe)} (sync v{self.sync_version})")
+        return prof
 
     def create_profile(self, name):
         clean_name = (name or "").strip() or "Custom Profile"
-        slug = re.sub(r"[^a-z0-9]+", "-", clean_name.lower()).strip("-") or "custom"
+        slug = slugify(clean_name)
         fn = f"{slug}.json"
         n = 2
         while os.path.exists(os.path.join(PROFILES_DIR, fn)):
             fn = f"{slug}-{n}.json"
             n += 1
         prof = default_profile(clean_name)
-        self.save_profile(fn, prof)
+        prof["id"] = os.path.splitext(fn)[0]
+        self.save_profile(fn, prof, bump_phone_sync=True)
         return fn, prof
 
     def delete_profile(self, filename):
@@ -265,9 +313,10 @@ class StudioManager:
         self.add_log(f"Deleted profile: {safe}")
         remaining = self.list_profile_files()
         if self.active_file == safe and remaining:
-            self.select_profile(remaining[0])
+            self.select_profile(remaining[0], bump_phone_sync=True)
         return True, f"Deleted {safe}"
 
+    # Port 55127: Phone polls every 2s expecting {"version": int, "profile": {...}}
     def _start_pull_server(self):
         def _serve():
             try:
@@ -276,32 +325,16 @@ class StudioManager:
                 srv.bind(("0.0.0.0", PULL_PORT))
                 srv.listen(5)
                 srv.settimeout(1.0)
-                while True:
+                while self.server_running:
                     try:
                         conn, addr = srv.accept()
                     except socket.timeout:
                         continue
                     try:
                         self.phone_ip = addr[0]
-                        conn.settimeout(0.5)
-                        req = b""
-                        try:
-                            req = conn.recv(1024)
-                        except Exception:
-                            pass
-                        text_req = req.decode("utf-8", errors="ignore").strip()
-                        if text_req.startswith("LIST"):
-                            items = []
-                            for fn in self.list_profile_files():
-                                p = self.read_profile(fn)
-                                if p:
-                                    items.append(p)
-                            out = json.dumps(items).encode("utf-8")
-                        else:
-                            prof = self.read_profile(self.active_file) if self.active_file else default_profile()
-                            out = json.dumps(prof).encode("utf-8")
-                        conn.sendall(out)
-                        self.add_log(f"Phone {addr[0]} pulled active profile")
+                        prof = self.read_profile(self.active_file) if self.active_file else default_profile()
+                        payload = json.dumps({"version": self.sync_version, "profile": prof}).encode("utf-8")
+                        conn.sendall(payload)
                     except Exception:
                         pass
                     finally:
@@ -309,29 +342,120 @@ class StudioManager:
                             conn.close()
                         except Exception:
                             pass
+                srv.close()
             except Exception as exc:
                 self.add_log(f"Pull server port {PULL_PORT}: {exc}")
 
         threading.Thread(target=_serve, daemon=True).start()
 
+    # Port 55128: Serves full profile library array to Android
+    def _start_all_profiles_server(self):
+        def _serve():
+            try:
+                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind(("0.0.0.0", ALL_PROFILES_PORT))
+                srv.listen(5)
+                srv.settimeout(1.0)
+                while self.server_running:
+                    try:
+                        conn, _addr = srv.accept()
+                    except socket.timeout:
+                        continue
+                    try:
+                        items = []
+                        for fn in self.list_profile_files():
+                            p = self.read_profile(fn)
+                            if p:
+                                items.append(p)
+                        conn.sendall(json.dumps(items).encode("utf-8"))
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                srv.close()
+            except Exception as exc:
+                self.add_log(f"Library list port {ALL_PROFILES_PORT}: {exc}")
+
+        threading.Thread(target=_serve, daemon=True).start()
+
+    # Port 55129: Receives profile switches/saves/deletes pushed from Android ProfileSync.kt
+    def _start_library_sync_server(self):
+        def _serve():
+            try:
+                srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                srv.bind(("0.0.0.0", LIB_SYNC_PORT))
+                srv.listen(5)
+                srv.settimeout(1.0)
+                while self.server_running:
+                    try:
+                        conn, addr = srv.accept()
+                    except socket.timeout:
+                        continue
+                    try:
+                        self.phone_ip = addr[0]
+                        conn.settimeout(2.0)
+                        chunks = []
+                        while True:
+                            buf = conn.recv(8192)
+                            if not buf:
+                                break
+                            chunks.append(buf)
+                        conn.close()
+                        raw = b"".join(chunks).decode("utf-8").strip()
+                        if not raw:
+                            continue
+                        msg = json.loads(raw)
+                        action = msg.get("action", "save")
+                        if action == "save" and "profile" in msg:
+                            prof = self.normalize_profile(msg["profile"])
+                            pid = prof["id"]
+                            fn = f"{pid}.json"
+                            with open(os.path.join(PROFILES_DIR, fn), "w", encoding="utf-8") as f:
+                                json.dump(prof, f, indent=2)
+                            self.active_file = fn
+                            self.write_active_layout(prof)
+                            self.push_to_receiver(prof)
+                            self.ui_rev += 1
+                            self._save_prefs()
+                            self.add_log(f"Synced from phone: {prof.get('name')} ({fn})")
+                        elif action == "delete" and msg.get("id"):
+                            pid = slugify(msg["id"])
+                            fn = f"{pid}.json"
+                            fpath = os.path.join(PROFILES_DIR, fn)
+                            if os.path.exists(fpath) and len(self.list_profile_files()) > 1:
+                                os.remove(fpath)
+                                if self.active_file == fn:
+                                    rem = self.list_profile_files()
+                                    if rem:
+                                        self.select_profile(rem[0], bump_phone_sync=False)
+                                self.ui_rev += 1
+                                self.add_log(f"Deleted from phone: {fn}")
+                    except Exception:
+                        pass
+                srv.close()
+            except Exception as exc:
+                self.add_log(f"Library sync port {LIB_SYNC_PORT}: {exc}")
+
+        threading.Thread(target=_serve, daemon=True).start()
+
     def sync_to_phone(self, ip_override=""):
-        target_ip = (ip_override or self.phone_ip or "").strip()
-        if not target_ip:
-            return False, "Enter your Phone IP first (or connect phone once)"
+        if ip_override and ip_override.strip():
+            self.phone_ip = ip_override.strip()
         prof = self.read_profile(self.active_file)
         if not prof:
             return False, "No active profile loaded"
-        self.phone_ip = target_ip
+        self.write_active_layout(prof)
+        pushed_rx = self.push_to_receiver(prof)
+        self.sync_version += 1
         self._save_prefs()
-        try:
-            payload = (json.dumps(prof) + "\n").encode("utf-8")
-            with socket.create_connection((target_ip, PC_SYNC_PORT), timeout=2.5) as s:
-                s.sendall(payload)
-            self.add_log(f"Synced '{prof.get('name')}' -> phone {target_ip}:{PC_SYNC_PORT}")
-            return True, f"Synced to {target_ip}"
-        except Exception as exc:
-            self.add_log(f"Sync to {target_ip} failed: {exc}")
-            return False, f"Sync failed: {exc}"
+        rx_note = " + PC receiver updated" if pushed_rx else ""
+        self.add_log(f"Pushed '{prof.get('name')}' (v{self.sync_version}) for phone pull{rx_note}")
+        return True, f"Synced v{self.sync_version} (phone auto-pulls in ≤2s){rx_note}"
 
     def is_running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -354,10 +478,9 @@ class StudioManager:
                 msg = f"Receiver binary not found at {bin_path}"
                 self.add_log(msg)
                 return False, msg
-            if self.active_file:
-                data = self.read_profile(self.active_file)
-                if data:
-                    self.write_active_layout(data)
+            active_data = self.read_profile(self.active_file) if self.active_file else None
+            if active_data:
+                self.write_active_layout(active_data)
             env = os.environ.copy()
             env["AEROPAD_WHEEL_RATE"] = f"{self.settings['wheel_rate']:.1f}"
             env["AEROPAD_STEER_PULSE_MS"] = str(self.settings["pulse_ms"])
@@ -373,6 +496,8 @@ class StudioManager:
                     bufsize=1,
                 )
                 threading.Thread(target=self._pipe_reader, args=(self.proc,), daemon=True).start()
+                if active_data:
+                    threading.Timer(0.45, self.push_to_receiver, args=(active_data,)).start()
                 self.add_log(
                     f"Receiver started (Rate={env['AEROPAD_WHEEL_RATE']}x, Pulse={env['AEROPAD_STEER_PULSE_MS']}ms, Lock={self.settings['full_lock']}%)"
                 )
@@ -404,6 +529,91 @@ class StudioManager:
             return self.start_receiver()
         return True, "Settings saved"
 
+    def check_update_async(self):
+        if updater is None:
+            self.update_state.update({"checking": False, "status": "updater.py missing", "error": "updater.py missing"})
+            return self.update_state
+        if self.update_state.get("checking") or self.update_state.get("downloading"):
+            return self.update_state
+        self.update_state.update({"checking": True, "error": "", "status": "Checking GitHub..."})
+
+        def _worker():
+            try:
+                res = updater.check_for_update()
+                if res:
+                    latest, url = res
+                    self.update_state.update({
+                        "checking": False,
+                        "available": True,
+                        "latest": latest,
+                        "url": url,
+                        "status": f"Update available: v{latest}",
+                        "error": "",
+                    })
+                    self.add_log(f"Update available: v{latest} (current v{APP_VERSION})")
+                else:
+                    self.update_state.update({
+                        "checking": False,
+                        "available": False,
+                        "latest": APP_VERSION,
+                        "url": "",
+                        "status": f"Up to date (v{APP_VERSION})",
+                        "error": "",
+                    })
+            except Exception as exc:
+                self.update_state.update({
+                    "checking": False,
+                    "status": "Update check failed",
+                    "error": str(exc),
+                })
+                self.add_log(f"Update check failed: {exc}")
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return self.update_state
+
+    def apply_update_async(self):
+        if updater is None:
+            return False, "updater.py not found"
+        url = self.update_state.get("url", "")
+        if not url:
+            return False, "Click Check for Updates first"
+        if self.update_state.get("downloading"):
+            return True, "Already downloading..."
+        self.update_state.update({
+            "downloading": True,
+            "progress": 0,
+            "error": "",
+            "status": "Starting download...",
+        })
+        self.add_log(f"Downloading AeroPad v{self.update_state.get('latest')}...")
+
+        def _prog(pct):
+            self.update_state["progress"] = int(pct)
+            self.update_state["status"] = f"Downloading... {int(pct)}%"
+
+        def _stat(msg):
+            self.update_state["status"] = str(msg)
+            self.add_log(str(msg))
+
+        def _err(msg):
+            self.update_state["downloading"] = False
+            self.update_state["error"] = str(msg)
+            self.update_state["status"] = f"Failed: {msg}"
+            self.add_log(f"Update failed: {msg}")
+
+        threading.Thread(
+            target=updater.download_and_apply_update,
+            kwargs={
+                "zip_url": url,
+                "on_progress": _prog,
+                "on_error": _err,
+                "on_status": _stat,
+                "before_restart": self.stop_receiver,
+            },
+            daemon=True,
+        ).start()
+        return True, "Downloading update..."
+
     def get_state_payload(self):
         ip = get_local_ip()
         payload = f"aeropad://{ip}"
@@ -420,6 +630,7 @@ class StudioManager:
         active_data = self.read_profile(self.active_file) if self.active_file else None
         return {
             "version": APP_VERSION,
+            "ui_rev": self.ui_rev,
             "ip": ip,
             "phone_ip": self.phone_ip,
             "payload": payload,
@@ -432,6 +643,7 @@ class StudioManager:
             "active_profile": active_data,
             "profiles": profiles,
             "logs": list(self.logs),
+            "update": self.update_state,
         }
 
 
@@ -880,6 +1092,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     <div class="actions">
       <span id="statusPill" class="pill rose"><span class="dot"></span> RECEIVER OFFLINE</span>
+      <button id="updTopBtn" class="pill emerald" style="display:none;" onclick="applyUpdate()">⬆ UPDATE</button>
       <button class="pill" onclick="syncToPhone()">📱 SYNC TO PHONE</button>
       <button id="receiverBtn" class="pill indigo" onclick="toggleReceiver()">▶ START RECEIVER</button>
       <button class="pill" onclick="toggleTheme()" id="themeBtn">🌙 Dark Glass</button>
@@ -1082,7 +1295,15 @@ HTML_PAGE = r"""<!DOCTYPE html>
         </div>
         <div class="switch-row">
           <span>Ports</span>
-          <span style="font-family:monospace;font-size:11px;color:var(--text-sub);">UDP 55123 · TCP 55124 / 55127</span>
+          <span style="font-family:monospace;font-size:11px;color:var(--text-sub);">UDP 55123 · TCP 55124 / 55127–55129</span>
+        </div>
+        <div class="switch-row">
+          <span>App Updates</span>
+          <span id="updStatusTxt" style="font-size:11px;color:var(--text-sub);font-weight:700;">Checking...</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="pill sm" id="updCheckBtn" onclick="checkUpdate()">↻ CHECK FOR UPDATES</button>
+          <button class="pill sm emerald" id="updApplyBtn" style="display:none;" onclick="applyUpdate()">⬇ INSTALL UPDATE</button>
         </div>
       </div>
     </aside>
@@ -1539,6 +1760,7 @@ function renderAll() {
   });
 
   renderLogs(STATE.logs);
+  renderUpdate(STATE.update);
   renderCanvas();
 }
 
@@ -1646,6 +1868,61 @@ async function toggleReceiver() {
   showToast(res.message || "Done");
 }
 
+function renderUpdate(upd) {
+  if (!upd) return;
+  const topBtn = document.getElementById("updTopBtn");
+  const txt = document.getElementById("updStatusTxt");
+  const chkBtn = document.getElementById("updCheckBtn");
+  const appBtn = document.getElementById("updApplyBtn");
+  if (txt) {
+    txt.textContent = upd.status || ("v" + (STATE ? STATE.version : ""));
+    txt.style.color = upd.error ? "var(--rose)" : (upd.available ? "var(--emerald)" : "var(--text-sub)");
+  }
+  if (chkBtn) chkBtn.disabled = !!(upd.checking || upd.downloading);
+  if (upd.downloading) {
+    if (topBtn) {
+      topBtn.style.display = "inline-flex";
+      topBtn.textContent = `⬇ ${upd.progress || 0}%`;
+    }
+    if (appBtn) {
+      appBtn.style.display = "inline-flex";
+      appBtn.disabled = true;
+      appBtn.textContent = `⬇ ${upd.progress || 0}%`;
+    }
+  } else if (upd.available && upd.latest) {
+    if (topBtn) {
+      topBtn.style.display = "inline-flex";
+      topBtn.textContent = `⬆ UPDATE v${upd.latest}`;
+    }
+    if (appBtn) {
+      appBtn.style.display = "inline-flex";
+      appBtn.disabled = false;
+      appBtn.textContent = `⬇ INSTALL v${upd.latest}`;
+    }
+  } else {
+    if (topBtn) topBtn.style.display = "none";
+    if (appBtn) appBtn.style.display = "none";
+  }
+}
+
+async function checkUpdate() {
+  const res = await api("/api/update/check", {});
+  if (STATE && res.update) {
+    STATE.update = res.update;
+    renderUpdate(res.update);
+  }
+  showToast("Checking GitHub Releases...");
+}
+
+async function applyUpdate() {
+  const res = await api("/api/update/apply", {});
+  if (STATE && res.update) {
+    STATE.update = res.update;
+    renderUpdate(res.update);
+  }
+  showToast(res.message || "Updating...");
+}
+
 initSwatches();
 refreshState();
 setInterval(async () => {
@@ -1654,12 +1931,18 @@ setInterval(async () => {
     if (STATE) {
       let changed = STATE.running !== s.running;
       STATE.running = s.running;
+      if (s.update) { STATE.update = s.update; renderUpdate(s.update); }
       if (s.phone_ip && !STATE.phone_ip) {
         STATE.phone_ip = s.phone_ip;
         document.getElementById("phoneIpInput").value = s.phone_ip;
       }
       renderLogs(s.logs);
-      if (changed) renderAll();
+      if (!DIRTY && s.ui_rev && STATE.ui_rev !== s.ui_rev) {
+        await refreshState();
+        showToast("Synced active profile from phone");
+      } else if (changed) {
+        renderAll();
+      }
     }
   } catch (e) {}
 }, 2000);
@@ -1703,6 +1986,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({
                 "running": MANAGER.is_running(),
                 "phone_ip": MANAGER.phone_ip,
+                "ui_rev": MANAGER.ui_rev,
+                "update": MANAGER.update_state,
                 "logs": list(MANAGER.logs),
             })
         else:
@@ -1742,6 +2027,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/receiver/stop":
             ok, msg = MANAGER.stop_receiver()
             self._send_json({"ok": ok, "message": msg, "state": MANAGER.get_state_payload()})
+        elif path == "/api/update/check":
+            self._send_json({"ok": True, "update": MANAGER.check_update_async()})
+        elif path == "/api/update/apply":
+            ok, msg = MANAGER.apply_update_async()
+            self._send_json({"ok": ok, "message": msg, "update": MANAGER.update_state})
         else:
             self.send_error(404)
 

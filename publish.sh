@@ -34,8 +34,12 @@ mkdir -p AeroPad-Release
 cp android-app/app/build/outputs/apk/debug/app-debug.apk AeroPad-Release/AeroPad.apk
 
 echo "=== Packing AeroPad-Windows.zip ==="
+mkdir -p AeroPad-Windows/profiles
+cp pc-gui/aeropad_gui.py AeroPad-Windows/aeropad_gui.py
+cp pc-gui/updater.py AeroPad-Windows/updater.py
 cp profiles/*.json AeroPad-Windows/profiles/ 2>/dev/null || true
-rm -f AeroPad-Windows.zip && zip -rq AeroPad-Windows.zip AeroPad-Windows
+cp pc-gui/profiles/*.json AeroPad-Windows/profiles/ 2>/dev/null || true
+rm -f AeroPad-Windows.zip && zip -rq AeroPad-Windows.zip AeroPad-Windows -x "*__pycache__*" "*.pyc" "*.bak"
 cp AeroPad-Windows.zip AeroPad-Release/AeroPad-Windows.zip
 
 echo "=== Publishing GitHub Release v$VER ==="
