@@ -425,7 +425,7 @@ fun AeroPadApp(
 
     LaunchedEffect(activeIndex) {
         if (activeProfile.motion.enabled) {
-            onRecenter()
+            CarGyroEngine.captureNextAsCenter()
         }
     }
     var newProfileName by remember { mutableStateOf("") }

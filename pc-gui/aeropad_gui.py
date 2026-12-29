@@ -147,6 +147,7 @@ class StudioManager:
             "wheel_rate": float(os.environ.get("AEROPAD_WHEEL_RATE", "4.5")),
             "pulse_ms": int(float(os.environ.get("AEROPAD_STEER_PULSE_MS", "16"))),
             "full_lock": int(round(float(os.environ.get("AEROPAD_STEER_LOCK", "0.95")) * 100)),
+            "analog_wheel": os.environ.get("AEROPAD_ANALOG_WHEEL", "0") == "1",
         }
         self._load_prefs()
         os.makedirs(PROFILES_DIR, exist_ok=True)
@@ -178,6 +179,8 @@ class StudioManager:
                     self.settings["pulse_ms"] = max(8, min(50, int(d["pulse_ms"])))
                 if "full_lock" in d:
                     self.settings["full_lock"] = max(75, min(100, int(d["full_lock"])))
+                if "analog_wheel" in d:
+                    self.settings["analog_wheel"] = bool(d["analog_wheel"])
                 if isinstance(d.get("phone_ip"), str):
                     self.phone_ip = d["phone_ip"]
                 if isinstance(d.get("last_profile"), str):
@@ -485,6 +488,7 @@ class StudioManager:
             env["AEROPAD_WHEEL_RATE"] = f"{self.settings['wheel_rate']:.1f}"
             env["AEROPAD_STEER_PULSE_MS"] = str(self.settings["pulse_ms"])
             env["AEROPAD_STEER_LOCK"] = f"{self.settings['full_lock'] / 100.0:.2f}"
+            env["AEROPAD_ANALOG_WHEEL"] = "1" if self.settings.get("analog_wheel") else "0"
             try:
                 self.proc = subprocess.Popen(
                     [bin_path],
@@ -1176,7 +1180,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <button class="pill sm" onclick="assignQuickKey('CtrlLeft')">Ctrl</button>
             <button class="pill sm" onclick="assignQuickKey('Escape')">Esc</button>
             <button class="pill sm" onclick="assignQuickKey('Tab')">Tab</button>
-            <button class="pill sm" onclick="assignQuickKey('Return')">Enter</button>
+            <button class="pill sm" onclick="assignQuickKey('Enter')">Enter</button>
           </div>
 
           <div class="field-grid">
@@ -1217,6 +1221,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <label class="switch-row">
           <span>Enable Motion / Gyro Steering</span>
           <input type="checkbox" id="motionEnabled" onchange="updateMotion('enabled', this.checked)" />
+        </label>
+        <label class="switch-row" title="Forza, BeamNG, GTA, ETS2 — true 1:1 Linux ABS_X steering wheel">
+          <span>Analog Virtual Wheel (1:1 ABS_X · Linux)</span>
+          <input type="checkbox" id="analogWheelChk" onchange="setSetting('analog_wheel', this.checked)" />
         </label>
         <label class="switch-row">
           <span>Invert Steering Direction</span>
@@ -1393,19 +1401,19 @@ function hexToRgba(hex, a) {
 function mapEventCodeToAeroKey(code) {
   if (!code) return "";
   if (/^Key[A-Z]$/.test(code)) return code;
-  if (/^Digit[0-9]$/.test(code)) return "Num" + code.slice(5);
+  if (/^Digit[0-9]$/.test(code)) return code;
   if (/^F([1-9]|1[0-2])$/.test(code)) return code;
   const map = {
-    Space: "Space", Enter: "Return", NumpadEnter: "Return",
-    Escape: "Escape", Tab: "Tab", Backspace: "Backspace",
+    Space: "Space", Enter: "Enter", NumpadEnter: "Enter",
+    Escape: "Escape", Tab: "Tab", Backspace: "Backspace", Delete: "Delete",
     ShiftLeft: "ShiftLeft", ShiftRight: "ShiftRight",
     ControlLeft: "CtrlLeft", ControlRight: "CtrlRight",
     AltLeft: "AltLeft", AltRight: "AltRight",
-    ArrowUp: "UpArrow", ArrowDown: "DownArrow",
-    ArrowLeft: "LeftArrow", ArrowRight: "RightArrow",
+    ArrowUp: "ArrowUp", ArrowDown: "ArrowDown",
+    ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
     CapsLock: "CapsLock", Minus: "Minus", Equal: "Equal",
     BracketLeft: "LeftBracket", BracketRight: "RightBracket",
-    Comma: "Comma", Period: "Dot", Slash: "Slash", Semicolon: "SemiColon",
+    Comma: "Comma", Period: "Period", Slash: "Slash", Semicolon: "Semicolon",
   };
   return map[code] || code;
 }
@@ -1732,6 +1740,8 @@ function renderAll() {
   document.getElementById("pulseVal").textContent = STATE.settings.pulse_ms + " ms";
   document.getElementById("lockSlider").value = STATE.settings.full_lock;
   document.getElementById("lockVal").textContent = STATE.settings.full_lock + "%";
+  const aw = document.getElementById("analogWheelChk");
+  if (aw) aw.checked = !!STATE.settings.analog_wheel;
 
   const prof = STATE.active_profile;
   if (prof && prof.motion) {
@@ -1818,7 +1828,7 @@ async function deleteActiveProfile() {
 }
 
 function setSetting(key, val) {
-  STATE.settings[key] = key === "wheel_rate" ? parseFloat(val) : parseInt(val, 10);
+  STATE.settings[key] = key === "analog_wheel" ? !!val : (key === "wheel_rate" ? parseFloat(val) : parseInt(val, 10));
   setDirty(true);
   renderAll();
 }
@@ -2015,7 +2025,7 @@ class Handler(BaseHTTPRequestHandler):
             ok, msg = MANAGER.sync_to_phone(body.get("phone_ip", ""))
             self._send_json({"ok": ok, "message": msg, "state": MANAGER.get_state_payload()})
         elif path == "/api/settings":
-            for k in ("theme", "wheel_rate", "pulse_ms", "full_lock"):
+            for k in ("theme", "wheel_rate", "pulse_ms", "full_lock", "analog_wheel"):
                 if k in body:
                     MANAGER.settings[k] = body[k]
             MANAGER._save_prefs()

@@ -1,9 +1,14 @@
 use super::{InputBackend, LogicalKey};
-use evdev::{uinput::VirtualDeviceBuilder, AttributeSet, EventType, InputEvent, Key, RelativeAxisType};
+use evdev::{
+    uinput::VirtualDeviceBuilder, AbsInfo, AbsoluteAxisType, AttributeSet, EventType, InputEvent,
+    Key, RelativeAxisType, UinputAbsSetup,
+};
 
 pub struct LinuxBackend {
     keyboard: evdev::uinput::VirtualDevice,
     mouse: evdev::uinput::VirtualDevice,
+    wheel: Option<evdev::uinput::VirtualDevice>,
+    last_steer: i32,
 }
 
 impl LinuxBackend {
@@ -11,7 +16,10 @@ impl LinuxBackend {
         let mut kb_keys = AttributeSet::<Key>::new();
         for key in [
             Key::KEY_ESC, Key::KEY_TAB, Key::KEY_BACKSPACE, Key::KEY_ENTER, Key::KEY_SPACE,
-            Key::KEY_LEFTSHIFT, Key::KEY_LEFTCTRL, Key::KEY_LEFTALT,
+            Key::KEY_DELETE, Key::KEY_CAPSLOCK,
+            Key::KEY_LEFTSHIFT, Key::KEY_RIGHTSHIFT,
+            Key::KEY_LEFTCTRL, Key::KEY_RIGHTCTRL,
+            Key::KEY_LEFTALT, Key::KEY_RIGHTALT,
             Key::KEY_UP, Key::KEY_DOWN, Key::KEY_LEFT, Key::KEY_RIGHT,
             Key::KEY_1, Key::KEY_2, Key::KEY_3, Key::KEY_4, Key::KEY_5,
             Key::KEY_6, Key::KEY_7, Key::KEY_8, Key::KEY_9, Key::KEY_0,
@@ -21,6 +29,10 @@ impl LinuxBackend {
             Key::KEY_H, Key::KEY_J, Key::KEY_K, Key::KEY_L,
             Key::KEY_Z, Key::KEY_X, Key::KEY_C, Key::KEY_V, Key::KEY_B,
             Key::KEY_N, Key::KEY_M,
+            Key::KEY_MINUS, Key::KEY_EQUAL, Key::KEY_LEFTBRACE, Key::KEY_RIGHTBRACE,
+            Key::KEY_SEMICOLON, Key::KEY_COMMA, Key::KEY_DOT, Key::KEY_SLASH,
+            Key::KEY_F1, Key::KEY_F2, Key::KEY_F3, Key::KEY_F4, Key::KEY_F5, Key::KEY_F6,
+            Key::KEY_F7, Key::KEY_F8, Key::KEY_F9, Key::KEY_F10, Key::KEY_F11, Key::KEY_F12,
         ] {
             kb_keys.insert(key);
         }
@@ -45,7 +57,41 @@ impl LinuxBackend {
             .with_relative_axes(&rel_axes)?
             .build()?;
 
-        Ok(Self { keyboard, mouse })
+        let analog_enabled = std::env::var("AEROPAD_ANALOG_WHEEL")
+            .ok()
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
+        let wheel = if analog_enabled {
+            let mut wheel_btns = AttributeSet::<Key>::new();
+            wheel_btns.insert(Key::BTN_SOUTH);
+            wheel_btns.insert(Key::BTN_EAST);
+            wheel_btns.insert(Key::BTN_NORTH);
+            wheel_btns.insert(Key::BTN_WEST);
+            let abs_x = UinputAbsSetup::new(
+                AbsoluteAxisType::ABS_X,
+                AbsInfo::new(0, -32767, 32767, 0, 0, 0),
+            );
+            let abs_y = UinputAbsSetup::new(
+                AbsoluteAxisType::ABS_Y,
+                AbsInfo::new(0, -32767, 32767, 0, 0, 0),
+            );
+            VirtualDeviceBuilder::new()
+                .ok()
+                .and_then(|b| b.name("AeroPad Virtual Steering Wheel").with_keys(&wheel_btns).ok())
+                .and_then(|b| b.with_absolute_axis(&abs_x).ok())
+                .and_then(|b| b.with_absolute_axis(&abs_y).ok())
+                .and_then(|b| b.build().ok())
+        } else {
+            None
+        };
+
+        Ok(Self {
+            keyboard,
+            mouse,
+            wheel,
+            last_steer: 0,
+        })
     }
 
     fn is_mouse_btn(key: LogicalKey) -> bool {
@@ -59,9 +105,14 @@ impl LinuxBackend {
             LogicalKey::Backspace => Key::KEY_BACKSPACE,
             LogicalKey::Enter => Key::KEY_ENTER,
             LogicalKey::Space => Key::KEY_SPACE,
+            LogicalKey::Delete => Key::KEY_DELETE,
+            LogicalKey::CapsLock => Key::KEY_CAPSLOCK,
             LogicalKey::ShiftLeft => Key::KEY_LEFTSHIFT,
+            LogicalKey::ShiftRight => Key::KEY_RIGHTSHIFT,
             LogicalKey::CtrlLeft => Key::KEY_LEFTCTRL,
+            LogicalKey::CtrlRight => Key::KEY_RIGHTCTRL,
             LogicalKey::AltLeft => Key::KEY_LEFTALT,
+            LogicalKey::AltRight => Key::KEY_RIGHTALT,
             LogicalKey::ArrowUp => Key::KEY_UP,
             LogicalKey::ArrowDown => Key::KEY_DOWN,
             LogicalKey::ArrowLeft => Key::KEY_LEFT,
@@ -102,6 +153,26 @@ impl LinuxBackend {
             LogicalKey::KeyB => Key::KEY_B,
             LogicalKey::KeyN => Key::KEY_N,
             LogicalKey::KeyM => Key::KEY_M,
+            LogicalKey::Minus => Key::KEY_MINUS,
+            LogicalKey::Equal => Key::KEY_EQUAL,
+            LogicalKey::LeftBracket => Key::KEY_LEFTBRACE,
+            LogicalKey::RightBracket => Key::KEY_RIGHTBRACE,
+            LogicalKey::Semicolon => Key::KEY_SEMICOLON,
+            LogicalKey::Comma => Key::KEY_COMMA,
+            LogicalKey::Period => Key::KEY_DOT,
+            LogicalKey::Slash => Key::KEY_SLASH,
+            LogicalKey::F1 => Key::KEY_F1,
+            LogicalKey::F2 => Key::KEY_F2,
+            LogicalKey::F3 => Key::KEY_F3,
+            LogicalKey::F4 => Key::KEY_F4,
+            LogicalKey::F5 => Key::KEY_F5,
+            LogicalKey::F6 => Key::KEY_F6,
+            LogicalKey::F7 => Key::KEY_F7,
+            LogicalKey::F8 => Key::KEY_F8,
+            LogicalKey::F9 => Key::KEY_F9,
+            LogicalKey::F10 => Key::KEY_F10,
+            LogicalKey::F11 => Key::KEY_F11,
+            LogicalKey::F12 => Key::KEY_F12,
             LogicalKey::MouseLeft => Key::BTN_LEFT,
             LogicalKey::MouseRight => Key::BTN_RIGHT,
             LogicalKey::MouseMiddle => Key::BTN_MIDDLE,
@@ -132,5 +203,17 @@ impl InputBackend for LinuxBackend {
             events.push(InputEvent::new(EventType::RELATIVE, RelativeAxisType::REL_Y.0, dy));
         }
         let _ = self.mouse.emit(&events);
+    }
+
+    fn set_steer_axis(&mut self, val: i32) {
+        let clamped = val.clamp(-32767, 32767);
+        if clamped == self.last_steer {
+            return;
+        }
+        self.last_steer = clamped;
+        if let Some(ref mut wheel) = self.wheel {
+            let ev = InputEvent::new(EventType::ABSOLUTE, AbsoluteAxisType::ABS_X.0, clamped);
+            let _ = wheel.emit(&[ev]);
+        }
     }
 }

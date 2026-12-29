@@ -14,7 +14,7 @@ import kotlin.math.sign
 
 object CarGyroEngine {
     private const val PREFS_NAME = "aeropad_car_gyro"
-    private const val PREFS_VER = 6
+    private const val PREFS_VER = 8
 
     enum class Preset(
         val label: String,
@@ -25,14 +25,14 @@ object CarGyroEngine {
         val minFloor: Float,
         val maxHoldMs: Long
     ) {
-        ASPHALT("ASPHALT", 45f, 3.0f, 1.0f, 0f, 0.0f, 0L),
-        GTA("GTA / CITY", 40f, 3.0f, 1.0f, 0f, 0.0f, 0L),
-        SIM("SIM RACER", 60f, 2.0f, 1.0f, 0f, 0.0f, 0L)
+        ASPHALT("ASPHALT", 45f, 3.0f, 1.15f, 0f, 0.0f, 0L),
+        GTA("GTA / CITY", 40f, 3.0f, 1.15f, 0f, 0.0f, 0L),
+        SIM("SIM RACER", 60f, 2.0f, 1.00f, 0f, 0.0f, 0L)
     }
 
     @Volatile var maxLockDeg: Float = 45f
     @Volatile var deadzoneDeg: Float = 3.0f
-    @Volatile var curveExp: Float = 1.0f
+    @Volatile var curveExp: Float = 1.15f
     @Volatile var leadMs: Float = 0f
     @Volatile var minFloor: Float = 0.0f
     @Volatile var invertAxis: Boolean = false
@@ -55,7 +55,12 @@ object CarGyroEngine {
     @Volatile private var lastUx: Float = 1f
     @Volatile private var lastUy: Float = 0f
     @Volatile private var lastPlaneMag: Float = 0f
-    @Volatile private var lastValidAngle: Float = 0f
+    @Volatile private var lastValidHorizonDeg: Float = 0f
+
+    // Bounded subconscious posture-drift tracker (absorbs ±12° straight-line wrist drift, frozen in turns)
+    @Volatile var adaptiveTrimDeg: Float = 0f
+        private set
+    private var steadyHoldSec: Float = 0f
 
     private var prevTimestampNs: Long = 0L
     private var xHat: Float = 0f
@@ -89,7 +94,7 @@ object CarGyroEngine {
         }
         maxLockDeg = p.getFloat("max_lock", 45f)
         deadzoneDeg = p.getFloat("deadzone", 3.0f)
-        curveExp = p.getFloat("curve", 1.0f)
+        curveExp = p.getFloat("curve", 1.15f)
         leadMs = p.getFloat("lead_ms", 0f)
         minFloor = p.getFloat("min_floor", 0.0f)
         invertAxis = p.getBoolean("invert", false)
@@ -126,16 +131,18 @@ object CarGyroEngine {
         savePrefs(context)
     }
 
-    // Auto-locks 0° to true physical horizon (auto-detects ROTATION_90 vs ROTATION_270)
+    // Locks 0° to true physical gravity horizon (used on startup & profile switch)
     fun captureNextAsCenter() {
         hasRefUp = false
         useTrueHorizon = true
+        adaptiveTrimDeg = 0f
+        steadyHoldSec = 0f
         hasFilterInit = false
         activeSteerDir = 0
         sdAcc = 0f
     }
 
-    // Explicit user tap on CENTER / CALIBRATE 0° locks their exact current grip as 0°
+    // Explicit user tap on CENTER / CALIBRATE 0° locks exact current grip immediately
     fun calibrateCenter(context: Context) {
         if (lastPlaneMag >= 0.25f) {
             refUx = lastUx / lastPlaneMag
@@ -148,6 +155,8 @@ object CarGyroEngine {
             useTrueHorizon = true
             zeroOffsetDeg = 0f
         }
+        adaptiveTrimDeg = 0f
+        steadyHoldSec = 0f
         hasFilterInit = false
         activeSteerDir = 0
         sdAcc = 0f
@@ -157,6 +166,8 @@ object CarGyroEngine {
     fun resetCenter(context: Context) {
         hasRefUp = false
         useTrueHorizon = true
+        adaptiveTrimDeg = 0f
+        steadyHoldSec = 0f
         zeroOffsetDeg = 0f
         hasFilterInit = false
         activeSteerDir = 0
@@ -206,10 +217,9 @@ object CarGyroEngine {
         lastUy = uy
         lastPlaneMag = planeMag
 
-        val centered: Float = if (planeMag >= 0.22f) {
+        val horizonDeg: Float = if (planeMag >= 0.22f) {
             if (!hasRefUp) {
                 if (useTrueHorizon) {
-                    // Exact gravity horizon: +1 in ROTATION_90, -1 in ROTATION_270 (no crooked start!)
                     refUx = if (ux >= 0f) 1f else -1f
                     refUy = 0f
                 } else {
@@ -218,23 +228,22 @@ object CarGyroEngine {
                 }
                 hasRefUp = true
             }
-            // 2D signed angle in screen plane: recline cos(phi) cancels out completely
             val dot = refUx * ux + refUy * uy
             val cross = refUx * uy - refUy * ux
             val deg = (atan2(cross.toDouble(), dot.toDouble()) * 180.0 / PI).toFloat()
             val signed = deg * (if (invertAxis) -1f else 1f)
-            lastValidAngle = signed
+            lastValidHorizonDeg = signed
             rawAngleDeg = signed
             signed
         } else {
-            // Phone laid almost flat on desk: hold last valid angle cleanly instead of jumping
-            rawAngleDeg = lastValidAngle
-            lastValidAngle
+            rawAngleDeg = lastValidHorizonDeg
+            lastValidHorizonDeg
         }
 
         val nowNs = event.timestamp
         if (!hasFilterInit || prevTimestampNs == 0L) {
-            xHat = centered
+            val initCentered = horizonDeg - adaptiveTrimDeg
+            xHat = initCentered
             dxHat = 0f
             prevTimestampNs = nowNs
             hasFilterInit = true
@@ -242,11 +251,27 @@ object CarGyroEngine {
             val dt = ((nowNs - prevTimestampNs) / 1_000_000_000.0).toFloat().coerceIn(0.002f, 0.1f)
             prevTimestampNs = nowNs
 
+            // Bounded subconscious posture-drift tracker:
+            // Absorbs gradual wrist drift up to ±12° when holding steady on straights;
+            // freezes immediately during corners (>14° or rotating >4°/s).
+            val offsetFromTrim = horizonDeg - adaptiveTrimDeg
+            if (abs(horizonDeg) <= 14.0f && abs(offsetFromTrim) <= 12.0f && abs(dxHat) < 4.0f) {
+                steadyHoldSec = (steadyHoldSec + dt).coerceAtMost(5.0f)
+                if (steadyHoldSec >= 1.5f) {
+                    val targetTrim = horizonDeg.coerceIn(-12.0f, 12.0f)
+                    val step = (targetTrim - adaptiveTrimDeg).coerceIn(-1.5f * dt, 1.5f * dt)
+                    adaptiveTrimDeg = (adaptiveTrimDeg + step).coerceIn(-12.0f, 12.0f)
+                }
+            } else {
+                steadyHoldSec = 0f
+            }
+
+            val centered = horizonDeg - adaptiveTrimDeg
             val rawDx = (centered - xHat) / dt
-            val aD = smoothingAlpha(cutoffHz = 3.0f, dtSec = dt)
+            val aD = smoothingAlpha(cutoffHz = 3.5f, dtSec = dt)
             dxHat = aD * rawDx + (1f - aD) * dxHat
 
-            val dynamicCutoff = 3.5f + 0.12f * abs(dxHat)
+            val dynamicCutoff = 3.8f + 0.15f * abs(dxHat)
             val aX = smoothingAlpha(cutoffHz = dynamicCutoff, dtSec = dt)
             xHat = aX * centered + (1f - aX) * xHat
         }
@@ -256,11 +281,11 @@ object CarGyroEngine {
         filteredAngleDeg = predicted
 
         val enterDz = deadzoneDeg.coerceIn(0.5f, 8f)
-        val exitDz = (enterDz - 0.6f).coerceAtLeast(0.2f)
+        val exitDz = (enterDz - 0.8f).coerceAtLeast(0.3f)
         val lock = maxLockDeg.coerceAtLeast(enterDz + 8f)
         val absAng = abs(predicted)
 
-        // Schmitt-trigger hysteresis around center eliminates micro-chatter when driving straight
+        // Schmitt-trigger hysteresis deadband stops micro-chatter around center
         val inCenterDeadband = if (activeSteerDir == 0) absAng <= enterDz else absAng <= exitDz
         if (inCenterDeadband) {
             activeSteerDir = 0
@@ -268,6 +293,7 @@ object CarGyroEngine {
             return 0f
         }
 
+        // Stream true, continuous 1:1 wheel angle (-1..+1); PC receiver handles analog ABS_X or keyboard unwind
         activeSteerDir = sign(predicted).toInt()
         val linear = ((absAng - exitDz) / (lock - exitDz)).coerceIn(0f, 1f)
         val curved = linear.pow(curveExp.coerceIn(1.0f, 2.5f))
@@ -284,7 +310,6 @@ object CarGyroEngine {
             out > 0.001f -> 1
             else -> 0
         }
-
         if (dir == 0) {
             sdAcc = 0f
             lastDir = 0
@@ -293,20 +318,17 @@ object CarGyroEngine {
             rightKeyActive = false
             return false to false
         }
-
         if (dir != lastDir) {
             lastDir = dir
             holdStartMs = nowMs
             sdAcc = 0.5f
             lastTickMs = nowMs
         }
-
         if (maxHoldMs > 0L && (nowMs - holdStartMs) >= maxHoldMs) {
             leftKeyActive = false
             rightKeyActive = false
             return false to false
         }
-
         val mag = abs(out)
         val active: Boolean = if (mag >= 0.96f) {
             sdAcc = 0f
@@ -323,7 +345,6 @@ object CarGyroEngine {
         } else {
             if (dir < 0) leftKeyActive else rightKeyActive
         }
-
         leftKeyActive = (dir < 0 && active)
         rightKeyActive = (dir > 0 && active)
         return leftKeyActive to rightKeyActive

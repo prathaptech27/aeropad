@@ -228,6 +228,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok().and_then(|v| v.parse().ok()).unwrap_or(4.5f32).clamp(1.0, 15.0);
     let steer_return_rate: f32 = std::env::var("AEROPAD_WHEEL_RETURN_RATE")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(8.0f32).clamp(2.0, 20.0);
+    let analog_wheel_mode: bool = std::env::var("AEROPAD_ANALOG_WHEEL")
+        .ok().map(|v| v == "1" || v.eq_ignore_ascii_case("true")).unwrap_or(false);
+    let mut prev_steer_target: f32 = 0.0;
+    let mut steer_vel: f32 = 0.0;
     let steer_hyst: f32 = std::env::var("AEROPAD_WHEEL_HYST")
         .ok().and_then(|v| v.parse().ok()).unwrap_or(0.022f32).clamp(0.004, 0.08);
     let steer_full_lock: f32 = std::env::var("AEROPAD_STEER_LOCK")
@@ -256,6 +260,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         smooth_my = 0.0;
                         rem_x = 0.0;
                         rem_y = 0.0;
+                        backend.set_steer_axis(0);
+                        prev_steer_target = 0.0;
+                        steer_vel = 0.0;
                         connected = false;
                     }
                     log_line("PHONE_DISCONNECTED");
@@ -305,6 +312,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smooth_my = 0.0;
                 rem_x = 0.0;
                 rem_y = 0.0;
+                backend.set_steer_axis(0);
+                prev_steer_target = 0.0;
+                steer_vel = 0.0;
                 connected = false;
                 log_line("PHONE_DISCONNECTED");
                 log_line("Signal lost — released all controls.");
@@ -348,76 +358,100 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if profile.motion.invert {
                                 roll = -roll;
                             }
-                            let dt_sec = steer_dt_ms / 1000.0;
-                            let prev_u = steer_key_dir as f32;
-                            let eff_rate = if prev_u == 0.0 { steer_return_rate } else { steer_wheel_rate };
-                            let alpha = 1.0 - (-eff_rate * dt_sec).exp();
-
-                            // 1. Advance virtual wheel model (faster decay when returning to center)
-                            sim_wheel = (sim_wheel + (prev_u - sim_wheel) * alpha).clamp(-1.0, 1.0);
-                            if prev_u == 0.0 && sim_wheel.abs() < 0.005 {
-                                sim_wheel = 0.0;
-                            }
-
-                            // 2. Smooth centering: never slam opposite key on small overshoots near 0°
                             let target = if roll.abs() <= 0.015 { 0.0 } else { roll.clamp(-1.0, 1.0) };
-                            steer_hold_ms += steer_dt_ms;
 
-                            let desired_dir: i8 = if target == 0.0 {
-                                0
-                            } else if target >= steer_full_lock {
-                                1
-                            } else if target <= -steer_full_lock {
-                                -1
-                            } else {
-                                let err = target - sim_wheel;
-                                if target > 0.0 {
-                                    if sim_wheel < -0.04 && target < 0.16 {
-                                        // Let game spring finish centering before pressing right
-                                        0
-                                    } else if err > steer_hyst {
-                                        1
-                                    } else if err < -steer_hyst * 0.6 {
-                                        0
-                                    } else if steer_key_dir == 1 {
-                                        1
-                                    } else {
-                                        0
-                                    }
-                                } else {
-                                    if sim_wheel > 0.04 && target > -0.16 {
-                                        // Let game spring finish centering before pressing left
-                                        0
-                                    } else if err < -steer_hyst {
-                                        -1
-                                    } else if err > steer_hyst * 0.6 {
-                                        0
-                                    } else if steer_key_dir == -1 {
-                                        -1
-                                    } else {
-                                        0
-                                    }
-                                }
-                            };
-
-                            let instant_change = target == 0.0
-                                || target.abs() >= steer_full_lock
-                                || (desired_dir != 0 && steer_key_dir != 0 && desired_dir != steer_key_dir);
-
-                            if desired_dir != steer_key_dir && (instant_change || steer_hold_ms >= steer_min_pulse_ms) {
-                                steer_key_dir = desired_dir;
+                            if analog_wheel_mode {
+                                // True 1:1 Real-World Virtual Steering Wheel (ABS_X) — zero A/D key pulsing
+                                backend.set_steer_axis((target * 32767.0).round() as i32);
+                                sim_wheel = target;
+                                steer_key_dir = 0;
                                 steer_hold_ms = 0.0;
-                            }
+                                prev_steer_target = target;
+                                steer_vel = 0.0;
+                            } else {
+                                let dt_sec = steer_dt_ms / 1000.0;
+                                let raw_vel = if dt_sec > 0.001 { (target - prev_steer_target) / dt_sec } else { 0.0 };
+                                prev_steer_target = target;
+                                let vel_alpha = 1.0 - (-18.0 * dt_sec).exp();
+                                steer_vel += (raw_vel - steer_vel) * vel_alpha;
 
-                            if steer_key_dir < 0 {
-                                insert_combo(&profile.motion.negative_key, &mut desired_keys);
-                            } else if steer_key_dir > 0 {
-                                insert_combo(&profile.motion.positive_key, &mut desired_keys);
+                                // Detect unwinding back toward 0° (turning wheel straight out of a corner)
+                                let is_unwinding = (target * steer_vel < 0.0) && steer_vel.abs() > 0.35;
+
+                                let prev_u = steer_key_dir as f32;
+                                let eff_rate = if prev_u == 0.0 { steer_return_rate } else { steer_wheel_rate };
+                                let alpha = 1.0 - (-eff_rate * dt_sec).exp();
+                                sim_wheel = (sim_wheel + (prev_u - sim_wheel) * alpha).clamp(-1.0, 1.0);
+                                if is_unwinding && sim_wheel.abs() > target.abs() {
+                                    sim_wheel = sim_wheel * 0.85 + target * 0.15;
+                                }
+                                if prev_u == 0.0 && sim_wheel.abs() < 0.005 {
+                                    sim_wheel = 0.0;
+                                }
+
+                                steer_hold_ms += steer_dt_ms;
+
+                                let desired_dir: i8 = if target == 0.0 {
+                                    0
+                                } else if is_unwinding && target.abs() < 0.82 {
+                                    // Immediately release turn key while straightening so game spring matches your hands
+                                    0
+                                } else if target >= steer_full_lock {
+                                    1
+                                } else if target <= -steer_full_lock {
+                                    -1
+                                } else {
+                                    let err = target - sim_wheel;
+                                    if target > 0.0 {
+                                        if sim_wheel < -0.04 && target < 0.16 {
+                                            0
+                                        } else if err > steer_hyst {
+                                            1
+                                        } else if err < -steer_hyst * 0.6 {
+                                            0
+                                        } else if steer_key_dir == 1 {
+                                            1
+                                        } else {
+                                            0
+                                        }
+                                    } else {
+                                        if sim_wheel > 0.04 && target > -0.16 {
+                                            0
+                                        } else if err < -steer_hyst {
+                                            -1
+                                        } else if err > steer_hyst * 0.6 {
+                                            0
+                                        } else if steer_key_dir == -1 {
+                                            -1
+                                        } else {
+                                            0
+                                        }
+                                    }
+                                };
+
+                                let instant_change = target == 0.0
+                                    || is_unwinding
+                                    || target.abs() >= steer_full_lock
+                                    || (desired_dir != 0 && steer_key_dir != 0 && desired_dir != steer_key_dir);
+
+                                if desired_dir != steer_key_dir && (instant_change || steer_hold_ms >= steer_min_pulse_ms) {
+                                    steer_key_dir = desired_dir;
+                                    steer_hold_ms = 0.0;
+                                }
+
+                                if steer_key_dir < 0 {
+                                    insert_combo(&profile.motion.negative_key, &mut desired_keys);
+                                } else if steer_key_dir > 0 {
+                                    insert_combo(&profile.motion.positive_key, &mut desired_keys);
+                                }
                             }
                         } else {
+                            backend.set_steer_axis(0);
                             sim_wheel = 0.0;
                             steer_key_dir = 0;
                             steer_hold_ms = 0.0;
+                            prev_steer_target = 0.0;
+                            steer_vel = 0.0;
                         }
                     }
 
